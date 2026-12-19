@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { buildHtml } from '../engine/build/html.js';
+
+const projectRoot = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
+
+test('buildHtml emits one self-contained local HTML file', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump-engine-build-'));
+  const output = path.join(directory, 'hello.html');
+
+  try {
+    const result = await buildHtml({
+      entry: path.join(projectRoot, 'examples/hello.js'),
+      output,
+    });
+    const html = await readFile(output, 'utf8');
+
+    assert.equal(result.output, output);
+    assert.match(html, /^<!doctype html>/i);
+    assert.match(html, /<meta name="generator" content="Stump Engine">/);
+    assert.match(html, /<script type="module">/);
+    assert.match(html, /b 的位置始终由 a 推导/);
+    assert.match(html, /stump-engine-style/);
+    assert.doesNotMatch(html, /<script[^>]+\bsrc=/i);
+    assert.doesNotMatch(html, /<link[^>]+\bhref=/i);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('buildHtml escapes closing script tags inside bundled user code', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump-engine-escape-'));
+  const entry = path.join(directory, 'entry.js');
+  const output = path.join(directory, 'entry.html');
+  const { writeFile } = await import('node:fs/promises');
+
+  try {
+    await writeFile(entry, 'console.log("</script>");', 'utf8');
+    await buildHtml({ entry, output });
+    const html = await readFile(output, 'utf8');
+    assert.doesNotMatch(html, /console\.log\("<\/script>/);
+    assert.match(html, /console\.log\("<\\\/script>"\)/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('buildHtml embeds description and an inline SVG favicon', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump-engine-meta-'));
+  const output = path.join(directory, 'meta.html');
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>';
+
+  try {
+    const result = await buildHtml({
+      entry: path.join(projectRoot, 'examples/hello.js'),
+      output,
+      title: '示例页面',
+      description: '用于验证页面元信息。',
+      favicon: svg,
+    });
+    const html = await readFile(output, 'utf8');
+
+    assert.equal(result.title, '示例页面');
+    assert.match(html, /<title>示例页面<\/title>/);
+    assert.match(
+      html,
+      /<meta name="description" content="用于验证页面元信息。">/,
+    );
+    assert.match(
+      html,
+      /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,%3Csvg/,
+    );
+    assert.doesNotMatch(html, /<link[^>]+\bhref="https?:/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

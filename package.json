@@ -1,0 +1,20 @@
+{
+  "name": "stump-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stump Engine: a reactive, flat-coordinate UI engine with no built-in component tree and JavaScript as its user language.",
+  "scripts": {
+    "dev": "node tools/serve.mjs",
+    "build": "node tools/build-html.mjs examples/gallery.js examples/hello.js",
+    "build:gallery": "node tools/build-html.mjs examples/gallery.js",
+    "build:hello": "node tools/build-html.mjs examples/hello.js",
+    "gallery": "node tools/build-html.mjs examples/gallery.js --open",
+    "hello": "node tools/build-html.mjs examples/hello.js --open",
+    "launcher": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File tools/launcher.ps1",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build output and caches
+dist/
+coverage/
+.cache/
+
+# Logs and local configuration
+*.log
+npm-debug.log*
+.env
+.env.*
+!.env.example
+
+# Personal examples kept out of the public repository
+examples/rotor.js
+examples/rotor.meta.js
+examples/login.js
+examples/login.meta.js
+
+# Editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
