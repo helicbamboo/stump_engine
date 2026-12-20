@@ -140,12 +140,42 @@ export class Style {
   }
 }
 
-export function setStyle(target, style) {
-  const targetIsStyle = target instanceof Style;
-  if (!targetIsStyle) {
-    const internal = getInternal(target);
-    requireCopyable(internal, 'style');
+const styleEmpty = new Style();
+
+function resolveStyleTargets(target, operation) {
+  const targets = Array.isArray(target) ? target : [target];
+  const resolved = [];
+
+  for (const item of targets) {
+    if (Array.isArray(item)) {
+      throw new TypeError(
+        `${operation}() accepts a one-level target array.`,
+      );
+    }
+
+    if (item instanceof Style) {
+      resolved.push({ target: item, isStyle: true, internal: null });
+      continue;
+    }
+
+    const internal = getInternal(item);
+    requireCopyable(internal, operation);
+    resolved.push({ target: item, isStyle: false, internal });
   }
+
+  return resolved;
+}
+
+function assignStyleValue(targetInfo, key, value) {
+  if (targetInfo.isStyle) {
+    defineStyleProperty(targetInfo.target, key, value);
+  } else {
+    targetInfo.target[key] = value;
+  }
+}
+
+export function setStyle(target, style) {
+  const targets = resolveStyleTargets(target, 'style');
   if (!(style instanceof Style)) {
     throw new TypeError('setStyle(target, style) expects a Style instance.');
   }
@@ -159,13 +189,117 @@ export function setStyle(target, style) {
     entries.push([key, value]);
   }
 
-  if (targetIsStyle) {
+  for (const targetInfo of targets) {
     for (const [key, value] of entries) {
-      defineStyleProperty(target, key, value);
+      assignStyleValue(targetInfo, key, value);
     }
-  } else {
-    for (const [key, value] of entries) {
-      target[key] = value;
+  }
+  return target;
+}
+
+function collectStyleEntries(style) {
+  if (!(style instanceof Style)) {
+    throw new TypeError('setStyleWhen() expects Style instances.');
+  }
+
+  const entries = new Map();
+  for (const [key, value] of Object.entries(style)) {
+    if (value === undefined) {
+      continue;
+    }
+    validateStyleKey(key);
+    entries.set(key, value);
+  }
+  return entries;
+}
+
+function evaluateStyleValue(value, receiver) {
+  return typeof value === 'function' ? value.call(receiver, receiver) : value;
+}
+
+function readOriginalStyleValue(style, key) {
+  if (!Object.prototype.hasOwnProperty.call(style, key)) {
+    return () => undefined;
+  }
+  const value = style[key];
+  return (receiver) => evaluateStyleValue(value, receiver);
+}
+
+function readOriginalComponentValue(internal, key) {
+  const state = internal.state.get(key);
+  if (!state) {
+    return () => undefined;
+  }
+  if (state.kind === 'formula') {
+    return (receiver) => state.fn.call(receiver, receiver);
+  }
+  if (state.kind === 'reference') {
+    return () => {
+      const sourceState = state.source.state.get(state.key);
+      if (!sourceState) {
+        return undefined;
+      }
+      return runtime.read(state.source, state.key, sourceState);
+    };
+  }
+  return () => state.value;
+}
+
+function createConditionalReader(condition, entries, original, key) {
+  return function conditionalPropertyValue() {
+    if (condition.call(this, this)) {
+      return evaluateStyleValue(entries.get(key), this);
+    }
+    return original(this);
+  };
+}
+
+export function setStyleWhen(
+  target,
+  condition,
+  style,
+  styleNormal = styleEmpty,
+) {
+  if (typeof condition !== 'function') {
+    throw new TypeError(
+      'setStyleWhen() expects an update function as the condition.',
+    );
+  }
+  if (runtime.isEvaluating()) {
+    throw new FormulaError(
+      'setStyleWhen() is not allowed inside an update function.',
+    );
+  }
+
+  const targets = resolveStyleTargets(target, 'conditionally style');
+  const conditionalEntries = collectStyleEntries(style);
+  const normalEntries = collectStyleEntries(styleNormal);
+
+  for (const targetInfo of targets) {
+    for (const [key, value] of normalEntries) {
+      assignStyleValue(targetInfo, key, value);
+    }
+  }
+
+  for (const targetInfo of targets) {
+    const readers = new Map();
+    for (const key of conditionalEntries.keys()) {
+      const original = targetInfo.isStyle
+        ? readOriginalStyleValue(targetInfo.target, key)
+        : readOriginalComponentValue(targetInfo.internal, key);
+      readers.set(
+        key,
+        createConditionalReader(
+          condition,
+          conditionalEntries,
+          original,
+          key,
+        ),
+      );
+    }
+
+    for (const [key, reader] of readers) {
+      assignStyleValue(targetInfo, key, reader);
     }
   }
   return target;
@@ -348,8 +482,104 @@ function isPlainObject(value) {
   return prototype === Object.prototype || prototype === null;
 }
 
-function createCopyContext() {
+function isCloneableObject(value) {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    value instanceof Date ||
+    value instanceof RegExp ||
+    value instanceof Map ||
+    value instanceof Set
+  ) {
+    return false;
+  }
+  return Object.prototype.toString.call(value) === '[object Object]';
+}
+
+function collectCopiedComponents(value, components, visited = new Set()) {
+  const component = findInternal(value);
+  if (component) {
+    if (components.has(component.proxy)) {
+      return;
+    }
+    components.add(component.proxy);
+    for (const state of component.state.values()) {
+      if (state.kind === 'reference') {
+        collectCopiedComponents(state.source.proxy, components, visited);
+      } else if (state.kind === 'member' || state.kind === 'value') {
+        collectCopiedComponents(state.value, components, visited);
+      }
+    }
+    for (const child of component.owned) {
+      collectCopiedComponents(child, components, visited);
+    }
+    return;
+  }
+
+  if (value === null || typeof value !== 'object' || visited.has(value)) {
+    return;
+  }
+  visited.add(value);
+
+  if (value instanceof Map) {
+    for (const [key, entryValue] of value) {
+      collectCopiedComponents(key, components, visited);
+      collectCopiedComponents(entryValue, components, visited);
+    }
+    return;
+  }
+  if (value instanceof Set) {
+    for (const entry of value) {
+      collectCopiedComponents(entry, components, visited);
+    }
+    return;
+  }
+  if (value instanceof Date || value instanceof RegExp) {
+    return;
+  }
+
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor && 'value' in descriptor) {
+      collectCopiedComponents(descriptor.value, components, visited);
+    }
+  }
+}
+
+function cleanupCopiedComponents(components, source) {
+  const sourceComponents = new Set();
+  collectCopiedComponents(source, sourceComponents);
+
+  for (const component of components) {
+    if (sourceComponents.has(component)) {
+      continue;
+    }
+    const internal = findInternal(component);
+    if (!internal) {
+      continue;
+    }
+    for (const child of [...internal.owned]) {
+      const childInternal = findInternal(child);
+      if (childInternal && sourceComponents.has(childInternal.proxy)) {
+        internal.owned.delete(child);
+      }
+    }
+  }
+
+  for (const component of components) {
+    if (!sourceComponents.has(component)) {
+      component.destroy?.();
+    }
+  }
+}
+
+function createCopyContext(options = {}) {
   return {
+    overwriteFormulas: options.overwriteFormulas === true,
+    copyComponents: options.copyComponents === true,
+    cloneInstances: options.cloneInstances === true,
+    createdComponents: [],
     components: new Map(),
     reverseComponents: new Map(),
     sharedComponents: new WeakSet(),
@@ -395,6 +625,31 @@ function canReusePlainObject(value, prototype) {
   }
   return Reflect.ownKeys(value).every(
     (key) => Object.getOwnPropertyDescriptor(value, key)?.configurable === true,
+  );
+}
+
+function canReuseObject(value, prototype) {
+  if (
+    !isCloneableObject(value) ||
+    Object.getPrototypeOf(value) !== prototype ||
+    !Object.isExtensible(value)
+  ) {
+    return false;
+  }
+  return Reflect.ownKeys(value).every(
+    (key) => Object.getOwnPropertyDescriptor(value, key)?.configurable === true,
+  );
+}
+
+function canAlignComponent(source, destination) {
+  if (source.proxy === destination.proxy) {
+    return true;
+  }
+  const sourcePrototype = Object.getPrototypeOf(source.target);
+  const destinationPrototype = Object.getPrototypeOf(destination.target);
+  return (
+    sourcePrototype === destinationPrototype ||
+    sourcePrototype?.isPrototypeOf?.(destinationPrototype) === true
   );
 }
 
@@ -470,14 +725,20 @@ function alignCopiedValue(sourceValue, destinationValue, context) {
     return;
   }
 
-  if (
-    isPlainObject(sourceValue) &&
-    isPlainObject(destinationValue) &&
-    canReusePlainObject(
-      destinationValue,
-      Object.getPrototypeOf(sourceValue),
-    )
-  ) {
+  const canAlignObjects = context.cloneInstances
+    ? isCloneableObject(sourceValue) &&
+      isCloneableObject(destinationValue) &&
+      canReuseObject(
+        destinationValue,
+        Object.getPrototypeOf(sourceValue),
+      )
+    : isPlainObject(sourceValue) &&
+      isPlainObject(destinationValue) &&
+      canReusePlainObject(
+        destinationValue,
+        Object.getPrototypeOf(sourceValue),
+      );
+  if (canAlignObjects) {
     if (
       context.objects.has(sourceValue) ||
       context.reverseObjects.has(destinationValue)
@@ -516,6 +777,9 @@ function alignComponentGraph(source, destination, context) {
   requireCopyable(source, 'copy');
   const sourceProxy = source.proxy;
   const destinationProxy = destination.proxy;
+  if (context.copyComponents && !canAlignComponent(source, destination)) {
+    return null;
+  }
   const existing = context.components.get(sourceProxy);
   if (existing) {
     return existing;
@@ -792,6 +1056,82 @@ function copyPlainObjectValue(source, preferred, context) {
   return copy;
 }
 
+function copyObjectValue(source, preferred, context) {
+  if (context.populatedObjects.has(source)) {
+    return context.objects.get(source);
+  }
+
+  const prototype = Object.getPrototypeOf(source);
+  let copy = context.objects.get(source);
+  let hadMapping = Boolean(copy);
+  if (!copy) {
+    if (
+      canReuseObject(preferred, prototype) &&
+      preferred !== source &&
+      !context.reverseObjects.has(preferred)
+    ) {
+      copy = preferred;
+    } else {
+      copy = Object.create(prototype);
+    }
+    context.objects.set(source, copy);
+    context.reverseObjects.set(copy, source);
+  } else if (
+    !isCloneableObject(copy) ||
+    Object.getPrototypeOf(copy) !== prototype ||
+    !Object.isExtensible(copy)
+  ) {
+    copy = Object.create(prototype);
+    context.objects.set(source, copy);
+    context.reverseObjects.set(copy, source);
+    hadMapping = false;
+  }
+
+  const previous = hadMapping ? propertyValues(copy) : null;
+  deleteOwnProperties(copy);
+  context.populatedObjects.add(source);
+
+  for (const key of Reflect.ownKeys(source)) {
+    const descriptor = Object.getOwnPropertyDescriptor(source, key);
+    const copiedDescriptor = { ...descriptor };
+    if ('value' in copiedDescriptor) {
+      copiedDescriptor.value = copyValue(
+        copiedDescriptor.value,
+        previous?.get(key),
+        context,
+      );
+    }
+    Object.defineProperty(copy, key, copiedDescriptor);
+  }
+  return copy;
+}
+
+function copyComponentByConstructor(source, context) {
+  requireCopyable(source, 'copy');
+  const Constructor = source.target.constructor;
+  if (typeof Constructor !== 'function') {
+    throw new Error(
+      `Cannot copy ${source.label} without a constructor. Provide a factory.`,
+    );
+  }
+
+  const destination = new Constructor();
+  const destinationInternal = findInternal(destination);
+  if (!destinationInternal) {
+    throw new TypeError('Component constructor must produce a component.');
+  }
+  if (destinationInternal.destroyed) {
+    throw new Error('Component constructor returned a destroyed component.');
+  }
+  if (destinationInternal.proxy === source.proxy) {
+    throw new Error('Component constructor must produce a new component.');
+  }
+
+  context.createdComponents.push(destinationInternal.proxy);
+  alignComponentGraph(source, destinationInternal, context);
+  return destinationInternal.proxy;
+}
+
 function copyMapValue(source, preferred, context) {
   if (context.populatedObjects.has(source)) {
     return context.objects.get(source);
@@ -862,10 +1202,19 @@ function copyValue(value, preferred, context) {
     }
     const preferredComponent = findInternal(preferred);
     if (preferredComponent) {
+      if (context.copyComponents && !canAlignComponent(component, preferredComponent)) {
+        throw new Error(
+          `copyObject() factory component ${preferredComponent.label} must match ${component.label}.`,
+        );
+      }
       const aligned = alignComponentGraph(component, preferredComponent, context);
       if (aligned) {
         return populateAlignedComponent(component, context);
       }
+    }
+    if (context.copyComponents) {
+      copyComponentByConstructor(component, context);
+      return populateAlignedComponent(component, context);
     }
     return snapshotComponentGraph(component, context);
   }
@@ -881,6 +1230,9 @@ function copyValue(value, preferred, context) {
   }
   if (isPlainObject(value)) {
     return copyPlainObjectValue(value, preferred, context);
+  }
+  if (context.cloneInstances && isCloneableObject(value)) {
+    return copyObjectValue(value, preferred, context);
   }
   if (value instanceof Map) {
     return copyMapValue(value, preferred, context);
@@ -941,8 +1293,17 @@ function populateAlignedComponent(source, context) {
     const destinationState = destination.state.get(key);
     if (
       sourceState.kind === 'formula' &&
-      destinationState?.kind === 'formula'
+      destinationState?.kind === 'formula' &&
+      !context.overwriteFormulas
     ) {
+      continue;
+    }
+    if (sourceState.kind === 'formula') {
+      setInternalState(destination, key, {
+        kind: 'formula',
+        fn: sourceState.fn,
+        recipe: sourceState.recipe,
+      });
       continue;
     }
     if (sourceState.kind === 'raw') {
@@ -1075,7 +1436,6 @@ export class Component {
       y: 0,
       w: 0,
       h: 0,
-      position: 'absolute',
       visible: true,
       opacity: 1,
       zIndex: 0,
@@ -1331,6 +1691,65 @@ export class Component {
     internal.owned.clear();
     internal.eventListeners.clear();
     runtime.unregister(internal.proxy);
+  }
+}
+
+export function copyObject(source, factory) {
+  const sourceComponent = findInternal(source);
+  if (sourceComponent) {
+    return sourceComponent.proxy.copy(factory);
+  }
+  if (source === null || typeof source !== 'object') {
+    throw new TypeError('copyObject() expects an object.');
+  }
+  if (factory !== undefined && typeof factory !== 'function') {
+    throw new TypeError(
+      'copyObject(source, factory) expects a factory function.',
+    );
+  }
+
+  const destination = factory
+    ? factory()
+    : Object.create(Object.getPrototypeOf(source));
+  if (destination === null || typeof destination !== 'object') {
+    throw new TypeError('copyObject() factory must produce an object.');
+  }
+  if (destination === source) {
+    throw new Error(
+      'copyObject() must produce a new composite object rather than reuse its source.',
+    );
+  }
+  if (findInternal(destination)) {
+    destination.destroy();
+    throw new TypeError(
+      'copyObject() factory must produce a composite object, not a Component.',
+    );
+  }
+
+  const context = createCopyContext({
+    overwriteFormulas: true,
+    copyComponents: true,
+    cloneInstances: true,
+  });
+  const destinationComponents = new Set();
+  collectCopiedComponents(destination, destinationComponents);
+  try {
+    alignCopiedValue(source, destination, context);
+    const result = copyValue(source, destination, context);
+    if (result !== destination) {
+      throw new Error(
+        'copyObject() could not align the factory result with its source.',
+      );
+    }
+    runtime.invalidate();
+    return destination;
+  } catch (error) {
+    collectCopiedComponents(destination, destinationComponents);
+    for (const component of context.createdComponents) {
+      collectCopiedComponents(component, destinationComponents);
+    }
+    cleanupCopiedComponents(destinationComponents, source);
+    throw error;
   }
 }
 

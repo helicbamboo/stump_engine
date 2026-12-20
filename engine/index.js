@@ -2,10 +2,12 @@ export {
   Component,
   Style,
   applyDefaults,
+  copyObject,
   formula,
   hasDefault,
   setDefaults,
   setStyle,
+  setStyleWhen,
 } from './core/component.js';
 export {
   FormulaError,

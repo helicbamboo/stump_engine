@@ -1,5 +1,5 @@
 import { Box, Text, mount, viewport } from '../engine/index.js';
-import { centerX, rightOf } from '../stdlib/index.js';
+import { centerInX, rightOf } from '../stdlib/index.js';
 
 // This file plays the role of application code. It writes JavaScript only:
 // no HTML and no CSS.
@@ -20,7 +20,7 @@ b.background = '#f59e0b';
 
 const caption = new Text({
   text: 'b 的位置始终由 a 推导',
-  x: () => centerX(a, caption),
+  x: () => centerInX(a, caption),
   y: 204,
   color: '#526071',
   fontSize: 14,
@@ -29,7 +29,7 @@ const caption = new Text({
 
 const hint = new Text({
   text: '修改 viewport 或 a.x，b 会自动跟随',
-  x: () => centerX(a, hint),
+  x: () => centerInX(a, hint),
   y: 232,
   color: '#8a96a6',
   fontSize: 12,

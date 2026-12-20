@@ -19,6 +19,9 @@ examples/rotor.meta.js
 examples/login.js
 examples/login.meta.js
 
+# Local agent notes
+AGENTS.md
+
 # Editor and operating-system files
 .vscode/
 .idea/

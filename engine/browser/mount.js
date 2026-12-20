@@ -1,6 +1,9 @@
 import { getInternal } from '../core/component.js';
 import { forEachForm } from '../core/forms.js';
-import { viewport } from '../core/primitives.js';
+import {
+  setViewportScrollY,
+  viewport,
+} from '../core/primitives.js';
 import { runtime } from '../core/runtime.js';
 import { installBrowserMetrics } from './metrics.js';
 
@@ -31,13 +34,36 @@ html, body {
   overscroll-behavior-y: contain;
   scroll-behavior: smooth;
 }
+.stump-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#${ROOT_ID}.stump-scroll .stump-stage {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+.stump-page {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
 .stump-node {
   position: absolute;
+  top: 0;
+  left: 0;
   box-sizing: border-box;
   margin: 0;
   padding: 0;
   border: 0;
   outline: none;
+  transform: translate(0, 0);
   -webkit-tap-highlight-color: transparent;
 }
 .stump-box,
@@ -81,7 +107,7 @@ html, body {
   outline-offset: 0;
 }
 .stump-error {
-  position: fixed;
+  position: absolute;
   left: 16px;
   right: 16px;
   bottom: 16px;
@@ -186,10 +212,31 @@ function dispatchEvent(component, kind, type, event) {
   }
 }
 
-function createRenderer(root) {
+function setInlineStyle(entry, property, value) {
+  const next = String(value);
+  if (entry.styles.get(property) === next) {
+    return;
+  }
+  entry.styles.set(property, next);
+  entry.element.style[property] = next;
+}
+
+function setInlineStyleProperty(entry, property, value) {
+  const next = String(value);
+  const key = `--${property}`;
+  if (entry.styles.get(key) === next) {
+    return;
+  }
+  entry.styles.set(key, next);
+  entry.element.style.setProperty(key, next);
+}
+
+function createRenderer(root, stage) {
   const entries = new Map();
   const formEntries = new Map();
   let errorElement = null;
+  let lastFormBindings = new Map();
+  const viewportInternal = getInternal(viewport);
 
   function createEntry(component, kind) {
     let element;
@@ -220,34 +267,54 @@ function createRenderer(root) {
       });
     }
 
-    root.appendChild(element);
-    const entry = { element, kind };
+    stage.appendChild(element);
+    const entry = {
+      element,
+      kind,
+      styles: new Map(),
+      scrollDependent: true,
+    };
     entries.set(component, entry);
     return entry;
   }
 
-  function applyCommon(component, element) {
+  function applyCommon(component, entry) {
+    const element = entry.element;
     const width = Math.max(0, number(current(component, 'w')));
     const height = Math.max(0, number(current(component, 'h')));
     const opacity = clamp(number(current(component, 'opacity'), 1), 0, 1);
     const zIndex = Math.trunc(number(current(component, 'zIndex')));
+    const x = number(current(component, 'x'));
+    const y = number(current(component, 'y'));
 
-    element.style.position =
-      current(component, 'position') === 'fixed' ? 'fixed' : 'absolute';
-    element.style.left = px(current(component, 'x'));
-    element.style.top = px(current(component, 'y'));
-    element.style.width = `${width}px`;
-    element.style.height = `${height}px`;
-    element.style.display =
-      current(component, 'visible') === false ? 'none' : 'block';
-    element.style.opacity = String(opacity);
-    element.style.zIndex = String(zIndex);
-    element.style.pointerEvents =
-      current(component, 'pointerEvents') === 'none' ? 'none' : 'auto';
-    element.style.cursor = String(current(component, 'cursor') || 'default');
-    element.style.setProperty(
-      '--stump-focus',
-      String(current(component, 'focusColor')),
+    setInlineStyle(
+      entry,
+      'transform',
+      `translate(${x}px, ${y}px)`,
+    );
+    setInlineStyle(entry, 'width', `${width}px`);
+    setInlineStyle(entry, 'height', `${height}px`);
+    setInlineStyle(
+      entry,
+      'display',
+      current(component, 'visible') === false ? 'none' : 'block',
+    );
+    setInlineStyle(entry, 'opacity', opacity);
+    setInlineStyle(entry, 'zIndex', zIndex);
+    setInlineStyle(
+      entry,
+      'pointerEvents',
+      current(component, 'pointerEvents') === 'none' ? 'none' : 'auto',
+    );
+    setInlineStyle(
+      entry,
+      'cursor',
+      current(component, 'cursor') || 'default',
+    );
+    setInlineStyleProperty(
+      entry,
+      'stump-focus',
+      current(component, 'focusColor'),
     );
 
     const anchorId = current(component, 'anchorId');
@@ -270,69 +337,111 @@ function createRenderer(root) {
     }
   }
 
-  function applyBox(component, element) {
+  function applyBox(component, entry) {
     const borderWidth = Math.max(0, number(current(component, 'borderWidth')));
-    element.style.backgroundColor = String(
+    setInlineStyle(
+      entry,
+      'backgroundColor',
       current(component, 'background') ?? 'transparent',
     );
-    element.style.border =
+    setInlineStyle(
+      entry,
+      'border',
       borderWidth > 0
         ? `${borderWidth}px solid ${String(
             current(component, 'borderColor') ?? 'transparent',
           )}`
-        : '0 solid transparent';
-    element.style.borderRadius = px(
-      Math.max(0, number(current(component, 'radius'))),
+        : '0 solid transparent',
+    );
+    setInlineStyle(
+      entry,
+      'borderRadius',
+      px(Math.max(0, number(current(component, 'radius')))),
     );
     const shadow = current(component, 'shadow');
-    element.style.boxShadow =
+    setInlineStyle(
+      entry,
+      'boxShadow',
       shadow === null || shadow === undefined || shadow === 'none'
         ? 'none'
-        : String(shadow);
+        : String(shadow),
+    );
   }
 
-  function applyLink(component, element) {
-    applyBox(component, element);
+  function applyLink(component, entry) {
+    const element = entry.element;
+    applyBox(component, entry);
     setOptionalAttribute(element, 'href', current(component, 'href'));
     setOptionalAttribute(element, 'target', current(component, 'target'));
     setOptionalAttribute(element, 'rel', current(component, 'rel'));
     setOptionalAttribute(element, 'download', current(component, 'download'));
   }
 
-  function applyText(component, element) {
+  function applyText(component, entry) {
+    const element = entry.element;
     const text = String(current(component, 'text') ?? '');
     if (element.textContent !== text) {
       element.textContent = text;
     }
-    element.style.color = String(current(component, 'color') ?? '#111827');
-    element.style.fontFamily = String(
+    setInlineStyle(
+      entry,
+      'color',
+      current(component, 'color') ?? '#111827',
+    );
+    setInlineStyle(
+      entry,
+      'fontFamily',
       current(component, 'fontFamily') ?? 'sans-serif',
     );
-    element.style.fontSize = px(
-      Math.max(0, number(current(component, 'fontSize'), 16)),
+    setInlineStyle(
+      entry,
+      'fontSize',
+      px(Math.max(0, number(current(component, 'fontSize'), 16))),
     );
-    element.style.fontWeight = String(current(component, 'fontWeight') ?? 400);
-    element.style.fontStyle = String(
+    setInlineStyle(
+      entry,
+      'fontWeight',
+      current(component, 'fontWeight') ?? 400,
+    );
+    setInlineStyle(
+      entry,
+      'fontStyle',
       current(component, 'fontStyle') ?? 'normal',
     );
-    element.style.lineHeight = String(
+    setInlineStyle(
+      entry,
+      'lineHeight',
       number(current(component, 'lineHeight'), 1.35),
     );
-    element.style.letterSpacing = px(
-      number(current(component, 'letterSpacing')),
+    setInlineStyle(
+      entry,
+      'letterSpacing',
+      px(number(current(component, 'letterSpacing'))),
     );
-    element.style.textAlign = String(current(component, 'align') ?? 'left');
-    element.style.whiteSpace = String(
+    setInlineStyle(
+      entry,
+      'textAlign',
+      current(component, 'align') ?? 'left',
+    );
+    setInlineStyle(
+      entry,
+      'whiteSpace',
       current(component, 'whiteSpace') ?? 'pre-wrap',
     );
-    element.style.overflowWrap = String(
+    setInlineStyle(
+      entry,
+      'overflowWrap',
       current(component, 'overflowWrap') ?? 'anywhere',
     );
-    element.style.userSelect =
-      current(component, 'selectable') === true ? 'text' : 'none';
+    setInlineStyle(
+      entry,
+      'userSelect',
+      current(component, 'selectable') === true ? 'text' : 'none',
+    );
   }
 
-  function applyInput(component, element, formId) {
+  function applyInput(component, entry, formId) {
+    const element = entry.element;
     const inputType = String(current(component, 'inputType') ?? 'text');
     if (element.type !== inputType) {
       element.type = inputType;
@@ -366,37 +475,62 @@ function createRenderer(root) {
     }
 
     const borderWidth = Math.max(0, number(current(component, 'borderWidth')));
-    element.style.backgroundColor = String(
+    setInlineStyle(
+      entry,
+      'backgroundColor',
       current(component, 'background') ?? '#ffffff',
     );
-    element.style.color = String(current(component, 'color') ?? '#111827');
-    element.style.border =
+    setInlineStyle(
+      entry,
+      'color',
+      current(component, 'color') ?? '#111827',
+    );
+    setInlineStyle(
+      entry,
+      'border',
       borderWidth > 0
         ? `${borderWidth}px solid ${String(
             current(component, 'borderColor') ?? '#cbd5e1',
           )}`
-        : '0 solid transparent';
-    element.style.borderRadius = px(
-      Math.max(0, number(current(component, 'radius'))),
+        : '0 solid transparent',
     );
-    element.style.padding = `${number(current(component, 'paddingY'))}px ${number(
-      current(component, 'paddingX'),
-    )}px`;
-    element.style.fontFamily = String(
+    setInlineStyle(
+      entry,
+      'borderRadius',
+      px(Math.max(0, number(current(component, 'radius')))),
+    );
+    setInlineStyle(
+      entry,
+      'padding',
+      `${number(current(component, 'paddingY'))}px ${number(
+        current(component, 'paddingX'),
+      )}px`,
+    );
+    setInlineStyle(
+      entry,
+      'fontFamily',
       current(component, 'fontFamily') ?? 'sans-serif',
     );
-    element.style.fontSize = px(
-      Math.max(0, number(current(component, 'fontSize'), 14)),
+    setInlineStyle(
+      entry,
+      'fontSize',
+      px(Math.max(0, number(current(component, 'fontSize'), 14))),
     );
-    element.style.fontWeight = String(current(component, 'fontWeight') ?? 400);
-    element.style.setProperty(
-      '--stump-placeholder',
-      String(current(component, 'placeholderColor') ?? '#8a94a6'),
+    setInlineStyle(
+      entry,
+      'fontWeight',
+      current(component, 'fontWeight') ?? 400,
+    );
+    setInlineStyleProperty(
+      entry,
+      'stump-placeholder',
+      current(component, 'placeholderColor') ?? '#8a94a6',
     );
   }
 
-  function applyButton(component, element, formId) {
-    applyBox(component, element);
+  function applyButton(component, entry, formId) {
+    const element = entry.element;
+    applyBox(component, entry);
     const isSubmit = Boolean(formId);
     element.type = isSubmit ? 'submit' : 'button';
     if (isSubmit) {
@@ -453,9 +587,54 @@ function createRenderer(root) {
     return bindings;
   }
 
-  function renderFrame() {
+  function measurePageHeight() {
+    const scrollState = viewportInternal.state.get('scrollY');
+    if (!scrollState || scrollState.kind !== 'value') {
+      return 0;
+    }
+
+    const readHeight = () => {
+      let height = 0;
+      for (const component of runtime.components) {
+        const internal = getInternal(component);
+        if (
+          internal.destroyed
+          || !RENDERABLE.has(internal.renderKind)
+          || current(component, 'visible') === false
+        ) {
+          continue;
+        }
+        const bottom =
+          number(current(component, 'y'))
+          + Math.max(0, number(current(component, 'h')));
+        height = Math.max(height, bottom);
+      }
+      return Math.max(0, Math.ceil(height));
+    };
+
+    const actualScrollY = scrollState.value;
+    if (actualScrollY === 0) {
+      return readHeight();
+    }
+
+    scrollState.value = 0;
+    runtime.touch();
+    try {
+      return readHeight();
+    } finally {
+      scrollState.value = actualScrollY;
+      runtime.touch();
+    }
+  }
+
+  function renderFrame({ scrollOnly = false } = {}) {
     const seen = new Set();
-    const formBindings = syncFormEntries();
+    const formBindings = scrollOnly
+      ? lastFormBindings
+      : syncFormEntries();
+    if (!scrollOnly) {
+      lastFormBindings = formBindings;
+    }
 
     for (const component of runtime.components) {
       const internal = getInternal(component);
@@ -468,24 +647,38 @@ function createRenderer(root) {
         entry = createEntry(component, kind);
       }
       seen.add(component);
-      applyCommon(component, entry.element);
+      if (scrollOnly && !entry.scrollDependent) {
+        continue;
+      }
+
+      applyCommon(component, entry);
       if (kind === 'box') {
-        applyBox(component, entry.element);
+        applyBox(component, entry);
       } else if (kind === 'button') {
-        applyButton(component, entry.element, formBindings.get(component));
+        applyButton(component, entry, formBindings.get(component));
       } else if (kind === 'link') {
-        applyLink(component, entry.element);
+        applyLink(component, entry);
       } else if (kind === 'text') {
-        applyText(component, entry.element);
+        applyText(component, entry);
       } else if (kind === 'input') {
-        applyInput(component, entry.element, formBindings.get(component));
+        applyInput(component, entry, formBindings.get(component));
+      }
+
+      if (!scrollOnly) {
+        entry.scrollDependent = runtime.dependsOnAny(
+          internal,
+          viewportInternal,
+          'scrollY',
+        );
       }
     }
 
-    for (const [component, entry] of [...entries]) {
-      if (!seen.has(component)) {
-        entry.element.remove();
-        entries.delete(component);
+    if (!scrollOnly) {
+      for (const [component, entry] of [...entries]) {
+        if (!seen.has(component)) {
+          entry.element.remove();
+          entries.delete(component);
+        }
       }
     }
   }
@@ -502,17 +695,26 @@ function createRenderer(root) {
     if (!errorElement) {
       errorElement = document.createElement('div');
       errorElement.className = 'stump-error';
-      root.appendChild(errorElement);
+      stage.appendChild(errorElement);
     }
     errorElement.textContent = `${error?.name || 'Error'}: ${error?.message || String(error)}`;
   }
 
-  function render() {
+  function render({
+    scrollOnly = false,
+    measurePage = false,
+    onPageHeight = null,
+  } = {}) {
     try {
-      renderFrame();
+      if (measurePage) {
+        onPageHeight?.(measurePageHeight());
+      }
+      renderFrame({ scrollOnly });
       clearError();
+      return true;
     } catch (error) {
       showError(error);
+      return false;
     }
   }
 
@@ -560,6 +762,14 @@ export function mount(options = {}) {
   if (scroll) {
     root.classList.add('stump-scroll');
   }
+  const stage = document.createElement('div');
+  stage.className = 'stump-stage';
+  const page = document.createElement('div');
+  page.className = 'stump-page';
+  root.appendChild(stage);
+  if (scroll) {
+    root.appendChild(page);
+  }
   if (options.root) {
     const host =
       typeof options.root === 'string' ? document.querySelector(options.root) : options.root;
@@ -572,20 +782,68 @@ export function mount(options = {}) {
   }
   installBrowserMetrics(document.body || document.documentElement);
 
-  const renderer = createRenderer(root);
+  const renderer = createRenderer(root, stage);
+  let pageHeight = -1;
   const syncViewport = () => {
     const width = scroll ? root.clientWidth : window.innerWidth;
     const height = scroll ? root.clientHeight : window.innerHeight;
-    const changed = viewport.w() !== width || viewport.h() !== height;
-    viewport.w = width || window.innerWidth;
-    viewport.h = height || window.innerHeight;
+    const nextWidth = width || window.innerWidth;
+    const nextHeight = height || window.innerHeight;
+    let changed = false;
+    if (viewport.w() !== nextWidth) {
+      viewport.w = nextWidth;
+      changed = true;
+    }
+    if (viewport.h() !== nextHeight) {
+      viewport.h = nextHeight;
+      changed = true;
+    }
     return changed;
   };
-  const render = () => {
-    renderer.render();
-    if (syncViewport()) {
-      renderer.render();
+
+  const setPageHeight = (height) => {
+    const nextHeight = Math.max(0, height);
+    if (pageHeight === nextHeight) {
+      return;
     }
+    pageHeight = nextHeight;
+    page.style.height = `${nextHeight}px`;
+  };
+
+  const render = ({ scrollOnly = false } = {}) => {
+    let onlyScroll = scrollOnly;
+
+    for (let pass = 0; pass < 3; pass += 1) {
+      const viewportChanged = syncViewport();
+      const renderScrollOnly = onlyScroll && !viewportChanged;
+      const rendered = renderer.render({
+        scrollOnly: renderScrollOnly,
+        measurePage: scroll && !renderScrollOnly,
+        onPageHeight: scroll ? setPageHeight : null,
+      });
+      if (!rendered || !scroll || renderScrollOnly) {
+        return rendered;
+      }
+      // A scrollbar changes clientWidth, so lay out again with the new viewport.
+      if (!syncViewport()) {
+        return rendered;
+      }
+      onlyScroll = false;
+    }
+
+    syncViewport();
+    return renderer.render({
+      scrollOnly: false,
+      measurePage: scroll,
+      onPageHeight: scroll ? setPageHeight : null,
+    });
+  };
+
+  const syncScroll = () => {
+    if (scroll) {
+      return setViewportScrollY(root.scrollTop);
+    }
+    return false;
   };
 
   const scrollToTarget = (target, scrollOptions = {}) => {
@@ -623,24 +881,26 @@ export function mount(options = {}) {
       root.style.scrollBehavior = 'auto';
       root.scrollTop = top;
       root.style.scrollBehavior = previousBehavior;
+      syncScroll();
     } else {
       root.scrollTo({ top, behavior: 'smooth' });
     }
     return top;
   };
 
-  const syncScroll = () => {
-    if (scroll) {
-      viewport.scrollY = root.scrollTop;
-    }
+  const handleRuntimeChange = (_revision, change = {}) => {
+    render({ scrollOnly: change.kind === 'scroll' });
   };
   const handleResize = () => {
     render();
   };
-  const unsubscribe = runtime.subscribe(render);
 
   syncViewport();
+  if (scroll) {
+    setViewportScrollY(root.scrollTop);
+  }
   render();
+  const unsubscribe = runtime.subscribe(handleRuntimeChange);
   window.addEventListener('resize', handleResize);
   if (scroll) {
     root.addEventListener('scroll', syncScroll, { passive: true });
@@ -653,7 +913,6 @@ export function mount(options = {}) {
       }
       if (renderer.findAnchor(id)) {
         scrollToTarget(id, { behavior: 'auto' });
-        syncScroll();
       }
     }
   }
@@ -666,9 +925,11 @@ export function mount(options = {}) {
       window.removeEventListener('resize', handleResize);
       if (scroll) {
         root.removeEventListener('scroll', syncScroll);
-        viewport.scrollY = 0;
       }
       unsubscribe();
+      if (scroll) {
+        setViewportScrollY(0);
+      }
       renderer.destroy();
       root.remove();
       activeMount = null;

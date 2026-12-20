@@ -4,10 +4,10 @@ import {
   Button,
   Label,
   Panel,
-  TextField,
+  InputText,
   below,
-  centerX,
-  centerY,
+  centerInX,
+  centerInY,
   clamp,
   rightOf,
   theme,
@@ -29,7 +29,7 @@ const pageBg = new Box({
   y: 0,
   w: () => viewport.w(),
   h: () => viewport.h(),
-  background: theme.canvas,
+  background: theme.colorCanvas,
   pointerEvents: 'none',
   zIndex: 0,
 });
@@ -41,7 +41,7 @@ const brand = new Label({
   fontSize: 11,
   fontWeight: 700,
   letterSpacing: 1.4,
-  color: theme.primary,
+  color: theme.colorPrimary,
 });
 
 const title = new Label({
@@ -51,7 +51,7 @@ const title = new Label({
   fontSize: () => (narrow() ? 24 : 30),
   fontWeight: 700,
   lineHeight: 1.12,
-  color: theme.ink,
+  color: theme.colorText,
 });
 
 const usage = new Label({
@@ -59,7 +59,7 @@ const usage = new Label({
   x: () => pageX(),
   y: () => title.y() + title.h() + 4,
   fontSize: 12,
-  color: theme.muted,
+  color: theme.colorTextMuted,
   visible: () => !compact(),
 });
 
@@ -85,7 +85,7 @@ const controlTitle = new Label({
   y: () => control.y() + 18,
   fontSize: 13,
   fontWeight: 700,
-  color: theme.ink,
+  color: theme.colorText,
 });
 
 const gapLabel = new Label({
@@ -94,10 +94,10 @@ const gapLabel = new Label({
   y: () => control.y() + 50,
   fontSize: 12,
   fontWeight: 600,
-  color: theme.muted,
+  color: theme.colorTextMuted,
 });
 
-const gapInput = new TextField({
+const gapInput = new InputText({
   value: '56',
   inputMode: 'numeric',
   x: () => control.x() + 22,
@@ -111,10 +111,10 @@ const shiftLabel = new Label({
   y: () => control.y() + 126,
   fontSize: 12,
   fontWeight: 600,
-  color: theme.muted,
+  color: theme.colorTextMuted,
 });
 
-const shiftInput = new TextField({
+const shiftInput = new InputText({
   value: '0',
   x: () => control.x() + 22,
   y: () => control.y() + 146,
@@ -188,7 +188,7 @@ const stageTitle = new Label({
   y: () => stage.y() + 18,
   fontSize: 13,
   fontWeight: 700,
-  color: theme.ink,
+  color: theme.colorText,
 });
 
 const stageMeta = new Label({
@@ -199,7 +199,7 @@ const stageMeta = new Label({
   fontSize: 10,
   fontWeight: 700,
   letterSpacing: 1.1,
-  color: theme.faint,
+  color: theme.colorTextFaint,
 });
 
 const guides = [];
@@ -242,8 +242,8 @@ b.x = () => rightOf(a, gapValue());
 
 const aLabel = new Label({
   text: 'A',
-  x: () => centerX(a, aLabel),
-  y: () => centerY(a, aLabel),
+  x: () => centerInX(a, aLabel),
+  y: () => centerInY(a, aLabel),
   fontSize: () => (narrow() ? 20 : 24),
   fontWeight: 700,
   color: '#ffffff',
@@ -252,8 +252,8 @@ const aLabel = new Label({
 
 const bLabel = new Label({
   text: 'B',
-  x: () => centerX(b, bLabel),
-  y: () => centerY(b, bLabel),
+  x: () => centerInX(b, bLabel),
+  y: () => centerInY(b, bLabel),
   fontSize: () => (narrow() ? 20 : 24),
   fontWeight: 700,
   color: '#2b1a02',
@@ -262,7 +262,7 @@ const bLabel = new Label({
 
 const gapBar = new Box({
   x: () => rightOf(a, 0),
-  y: () => centerY(a, gapBar),
+  y: () => centerInY(a, gapBar),
   w: () => gapValue(),
   h: 3,
   background: '#7c8ba1',
@@ -278,10 +278,10 @@ const readout = new Label({
       : `A (${rounded(a.x())}, ${rounded(a.y())})   B (${rounded(b.x())}, ${rounded(b.y())})   gap ${gapValue()}px`,
   x: () => stage.x() + 22,
   y: () => stage.y() + stage.h() - 30,
-  fontFamily: theme.mono,
+  fontFamily: theme.fontMono,
   fontSize: () => (narrow() ? 10.5 : 12),
   fontWeight: 500,
-  color: theme.muted,
+  color: theme.colorTextMuted,
   zIndex: 4,
 });
 

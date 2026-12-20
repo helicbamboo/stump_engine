@@ -1,4 +1,9 @@
-import { Component, applyDefaults, formula } from './component.js';
+import {
+  Component,
+  applyDefaults,
+  formula,
+  getInternal,
+} from './component.js';
 import { runtime } from './runtime.js';
 
 export class Box extends Component {
@@ -164,3 +169,15 @@ class Viewport extends Component {
 }
 
 export const viewport = new Viewport();
+
+export function setViewportScrollY(value) {
+  const next = Number.isFinite(Number(value)) ? Number(value) : 0;
+  const internal = getInternal(viewport);
+  const state = internal.state.get('scrollY');
+  if (!state || state.kind !== 'value' || state.value === next) {
+    return false;
+  }
+  state.value = next;
+  runtime.invalidate('scroll');
+  return true;
+}

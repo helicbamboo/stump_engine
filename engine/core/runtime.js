@@ -116,6 +116,7 @@ export class Runtime {
     this.fixedPointFrames = [];
     this.fixedPointDepth = 0;
     this.metrics = null;
+    this.pendingLayoutInvalidation = false;
   }
 
   subscribe(listener) {
@@ -134,18 +135,30 @@ export class Runtime {
     }
   }
 
-  invalidate() {
+  invalidate(kind = 'layout') {
     this.revision += 1;
+    if (kind !== 'scroll' && this.listeners.size > 0) {
+      this.pendingLayoutInvalidation = true;
+    }
     if (this.listeners.size > 0 && !this.scheduled) {
       this.scheduled = true;
       queueMicrotask(() => this.flush());
     }
   }
 
+  touch() {
+    this.revision += 1;
+  }
+
   flush() {
     this.scheduled = false;
+    const layoutChanged = this.pendingLayoutInvalidation;
+    this.pendingLayoutInvalidation = false;
     for (const listener of [...this.listeners]) {
-      listener(this.revision);
+      listener(
+        this.revision,
+        layoutChanged ? { kind: 'layout' } : { kind: 'scroll' },
+      );
     }
   }
 
@@ -220,7 +233,7 @@ export class Runtime {
     const label = `${record.label}.${key}`;
     const parentFrame = this.evalStack[this.evalStack.length - 1];
     if (parentFrame) {
-      parentFrame.deps.add(token);
+      parentFrame.deps.set(token, record);
     }
 
     if (state.kind === 'reference') {
@@ -253,10 +266,10 @@ export class Runtime {
       throw new FormulaError(`Dependency cycle: ${chain.join(' -> ')}`);
     }
 
-    const frame = { token, label, deps: new Set() };
+    const frame = { token, label, deps: new Map() };
     this.evalStack.push(frame);
     try {
-      const value = state.fn.call(record.proxy);
+      const value = state.fn.call(record.proxy, record.proxy);
       if (!speculative) {
         state.cachedRevision = this.revision;
         state.cachedValue = value;
@@ -277,6 +290,78 @@ export class Runtime {
 
   setMetrics(metrics) {
     this.metrics = metrics;
+  }
+
+  dependsOn(
+    record,
+    key,
+    targetRecord,
+    targetKey,
+    visited = new Set(),
+  ) {
+    let currentRecord = record;
+    let currentKey = key;
+    let state = currentRecord.state.get(currentKey);
+
+    while (state?.kind === 'reference') {
+      currentRecord = state.source;
+      currentKey = state.key;
+      state = currentRecord.state.get(currentKey);
+    }
+
+    if (
+      currentRecord === targetRecord &&
+      currentKey === targetKey
+    ) {
+      return true;
+    }
+
+    const token = `${currentRecord.id}.${currentKey}`;
+    if (visited.has(token)) {
+      return false;
+    }
+    visited.add(token);
+
+    if (!state?.deps) {
+      return false;
+    }
+
+    const targetToken = `${targetRecord.id}.${targetKey}`;
+    for (const [dependencyToken, dependencyRecord] of state.deps) {
+      if (dependencyToken === targetToken) {
+        return true;
+      }
+      const separator = dependencyToken.indexOf('.');
+      const dependencyKey = dependencyToken.slice(separator + 1);
+      if (
+        this.dependsOn(
+          dependencyRecord,
+          dependencyKey,
+          targetRecord,
+          targetKey,
+          visited,
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  dependsOnAny(record, targetRecord, targetKey) {
+    for (const key of record.state.keys()) {
+      if (
+        this.dependsOn(
+          record,
+          key,
+          targetRecord,
+          targetKey,
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 }
 

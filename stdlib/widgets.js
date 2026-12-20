@@ -2,24 +2,34 @@ import {
   Box,
   Input,
   Link,
+  Style,
   Text,
   applyDefaults,
+  copyObject,
   hasDefault,
+  setStyle,
 } from '../engine/index.js';
-import { below, centerX, centerY } from './layout.js';
+import { Group, refreshGroups } from './group.js';
+import { below, centerInX, centerInY } from './layout.js';
+
+export function copyComposite(source, factory) {
+  const copy = copyObject(source, factory);
+  refreshGroups(copy);
+  return copy;
+}
 
 export const theme = Object.freeze({
-  font: '"Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
-  mono: '"Cascadia Mono", "SFMono-Regular", Consolas, monospace',
-  ink: '#122033',
-  muted: '#637083',
-  faint: '#94a3b8',
-  border: '#d7e0ea',
-  surface: '#ffffff',
-  canvas: '#f1f4f8',
-  primary: '#2557d6',
-  amber: '#f59e0b',
-  green: '#0f9f6e',
+  fontText: '"Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+  fontMono: '"Cascadia Mono", "SFMono-Regular", Consolas, monospace',
+  colorText: '#122033',
+  colorTextMuted: '#637083',
+  colorTextFaint: '#94a3b8',
+  colorBorder: '#d7e0ea',
+  colorSurface: '#ffffff',
+  colorCanvas: '#f1f4f8',
+  colorPrimary: '#2557d6',
+  colorWarning: '#f59e0b',
+  colorSuccess: '#0f9f6e',
 });
 
 const LABEL_KEYS = new Set([
@@ -81,8 +91,8 @@ export class Label extends Text {
     super();
     const opts = readText(textOrOptions, options);
     const defaults = {
-      color: theme.ink,
-      fontFamily: theme.font,
+      color: theme.colorText,
+      fontFamily: theme.fontText,
       fontSize: 14,
       fontWeight: 400,
       lineHeight: 1.4,
@@ -104,8 +114,8 @@ export class Panel extends Box {
       {
         w: 280,
         h: 160,
-        background: theme.surface,
-        borderColor: theme.border,
+        background: theme.colorSurface,
+        borderColor: theme.colorBorder,
         borderWidth: 1,
         radius: 0,
         shadow: '0 10px 30px rgba(15, 23, 42, 0.07)',
@@ -116,7 +126,7 @@ export class Panel extends Box {
   }
 }
 
-export class TextField extends Input {
+export class InputText extends Input {
   constructor(options = {}) {
     super();
     applyDefaults(
@@ -125,14 +135,14 @@ export class TextField extends Input {
         w: 220,
         h: 42,
         background: '#f8fafc',
-        color: theme.ink,
+        color: theme.colorText,
         placeholderColor: '#8b98aa',
         borderColor: '#c8d3e1',
         borderWidth: 1,
         radius: 0,
         paddingX: 12,
         paddingY: 0,
-        fontFamily: theme.font,
+        fontFamily: theme.fontText,
         fontSize: 14,
         fontWeight: 500,
         focusColor: 'rgba(37, 99, 235, 0.32)',
@@ -153,8 +163,10 @@ export class Field {
       y,
       ...inputOptions
     } = opts;
-    const box = new TextField(inputOptions);
+    const box = new InputText(inputOptions);
     const label = new Label(labelText);
+    box.label = label;
+    label.box = box;
     this.box = box;
     this.input = box;
     this.label = label;
@@ -162,12 +174,17 @@ export class Field {
     if (y !== undefined) {
       label.y = y;
     }
-    label.x = () => box.x();
-    label.visible = () => box.visible();
-    box.y = () => below(label, labelGap);
+    label.x = (self) => self.box.x();
+    label.visible = (self) => self.box.visible();
+    box.y = (self) => below(self.label, labelGap);
     if (opts.ariaLabel === undefined && !hasDefault('ariaLabel')) {
-      box.ariaLabel = () => String(label.text() ?? '');
+      box.ariaLabel = (self) => String(self.label.text() ?? '');
     }
+    this.group = new Group(this);
+  }
+
+  copy(factory) {
+    return copyComposite(this, factory ?? (() => new Field()));
   }
 
   destroy() {
@@ -182,6 +199,8 @@ export class Badge {
     const opts = readText(textOrOptions, options);
     const box = new Box();
     const label = new Label();
+    box.label = label;
+    label.box = box;
     this.box = box;
     this.label = label;
 
@@ -210,15 +229,22 @@ export class Badge {
     );
     label.pointerEvents = 'none';
     if (opts.w === undefined && !hasDefault('w')) {
-      box.w = () =>
-        Math.max(box.minWidth(), label.w() + box.paddingX() * 2);
+      box.w = (self) =>
+        Math.max(
+          self.minWidth(),
+          self.label.w() + self.paddingX() * 2,
+        );
     }
-    label.color = () => box.color();
-    label.x = () => centerX(box, label);
-    label.y = () => centerY(box, label);
-    label.zIndex = () => box.zIndex() + 1;
-    label.position = () => box.position();
-    label.visible = () => box.visible();
+    label.color = (self) => self.box.color();
+    label.x = (self) => centerInX(self.box, self);
+    label.y = (self) => centerInY(self.box, self);
+    label.zIndex = (self) => self.box.zIndex() + 1;
+    label.visible = (self) => self.box.visible();
+    this.group = new Group(this);
+  }
+
+  copy(factory) {
+    return copyComposite(this, factory ?? (() => new Badge()));
   }
 
   destroy() {
@@ -262,52 +288,52 @@ const BUTTON_VARIANTS = Object.freeze({
 });
 
 function buttonPalette(box) {
-  const palette = BUTTON_VARIANTS[box.variant()] || BUTTON_VARIANTS.primary;
-  const tone = box.tone();
-  if (!tone || typeof tone !== 'object') {
-    return palette;
+  const preset = BUTTON_VARIANTS[box.variant()] || BUTTON_VARIANTS.primary;
+  const paletteOverride = box.palette();
+  if (!paletteOverride || typeof paletteOverride !== 'object') {
+    return preset;
   }
-  const background = tone.background ?? palette.background;
+  const background = paletteOverride.background ?? preset.background;
   return {
     background,
-    hover: tone.hover ?? background,
-    pressed: tone.pressed ?? tone.hover ?? background,
-    disabled: tone.disabled ?? background,
-    color: tone.color ?? palette.color,
-    border: tone.border ?? 'transparent',
+    hover: paletteOverride.hover ?? background,
+    pressed: paletteOverride.pressed ?? paletteOverride.hover ?? background,
+    disabled: paletteOverride.disabled ?? background,
+    color: paletteOverride.color ?? preset.color,
+    border: paletteOverride.border ?? 'transparent',
   };
 }
 
 function applyButtonState(box, opts, { pressed = true } = {}) {
   if (opts.background === undefined && !hasDefault('background')) {
-    box.background = () => {
-      const palette = buttonPalette(box);
-      if (box.disabled()) {
+    box.background = (self) => {
+      const palette = buttonPalette(self);
+      if (self.disabled()) {
         return palette.disabled;
       }
-      if (pressed && box.pressed()) {
+      if (pressed && self.pressed()) {
         return palette.pressed;
       }
-      return box.hovered() ? palette.hover : palette.background;
+      return self.hovered() ? palette.hover : palette.background;
     };
   }
   if (opts.borderColor === undefined && !hasDefault('borderColor')) {
-    box.borderColor = () => buttonPalette(box).border;
+    box.borderColor = (self) => buttonPalette(self).border;
   }
   if (opts.color === undefined && !hasDefault('color')) {
-    box.color = () => buttonPalette(box).color;
+    box.color = (self) => buttonPalette(self).color;
   }
   if (opts.opacity === undefined && !hasDefault('opacity')) {
-    box.opacity = () => (box.disabled() ? 0.55 : 1);
+    box.opacity = (self) => (self.disabled() ? 0.55 : 1);
   }
   if (opts.cursor === undefined && !hasDefault('cursor')) {
-    box.cursor = () => (box.disabled() ? 'not-allowed' : 'pointer');
+    box.cursor = (self) => (self.disabled() ? 'not-allowed' : 'pointer');
   }
   if (opts.pointerEvents === undefined && !hasDefault('pointerEvents')) {
-    box.pointerEvents = () => (box.disabled() ? 'none' : 'auto');
+    box.pointerEvents = (self) => (self.disabled() ? 'none' : 'auto');
   }
   if (opts.tabIndex === undefined && !hasDefault('tabIndex')) {
-    box.tabIndex = () => (box.disabled() ? -1 : 0);
+    box.tabIndex = (self) => (self.disabled() ? -1 : 0);
   }
 }
 
@@ -320,12 +346,14 @@ export class Button {
     const opts = readText(textOrOptions, options);
     const box = new ButtonBox();
     const label = new Label();
+    box.label = label;
+    label.box = box;
     this.box = box;
     this.label = label;
 
     const boxDefaults = {
       variant: 'primary',
-      tone: null,
+      palette: null,
       disabled: false,
       hovered: false,
       pressed: false,
@@ -344,7 +372,7 @@ export class Button {
       {
         fontSize: 14,
         fontWeight: 600,
-        fontFamily: theme.font,
+        fontFamily: theme.fontText,
         lineHeight: 1.2,
       },
       pickOptions(opts, LABEL_KEYS),
@@ -356,18 +384,20 @@ export class Button {
       box.shadow = '0 1px 2px rgba(15, 23, 42, 0.08)';
     }
     if (opts.ariaLabel === undefined && !hasDefault('ariaLabel')) {
-      box.ariaLabel = () => String(label.text() ?? '');
+      box.ariaLabel = (self) => String(self.label.text() ?? '');
     }
     if (opts.w === undefined && !hasDefault('w')) {
-      box.w = () =>
-        Math.max(box.minWidth(), label.w() + box.paddingX() * 2);
+      box.w = (self) =>
+        Math.max(
+          self.minWidth(),
+          self.label.w() + self.paddingX() * 2,
+        );
     }
-    label.color = () => box.color();
-    label.x = () => centerX(box, label);
-    label.y = () => centerY(box, label);
-    label.zIndex = () => box.zIndex() + 1;
-    label.position = () => box.position();
-    label.visible = () => box.visible();
+    label.color = (self) => self.box.color();
+    label.x = (self) => centerInX(self.box, self);
+    label.y = (self) => centerInY(self.box, self);
+    label.zIndex = (self) => self.box.zIndex() + 1;
+    label.visible = (self) => self.box.visible();
 
     box.listen('pointerenter', () => {
       if (!box.disabled()) {
@@ -389,6 +419,11 @@ export class Button {
     box.listen('pointercancel', () => {
       box.pressed = false;
     });
+    this.group = new Group(this);
+  }
+
+  copy(factory) {
+    return copyComposite(this, factory ?? (() => new Button()));
   }
 
   destroy() {
@@ -396,17 +431,36 @@ export class Button {
   }
 }
 
-export class TextLink {
+export class StyleButton {
+  constructor({ box = {}, label = {} } = {}) {
+    this.box = box instanceof Style ? box : new Style(box);
+    this.label = label instanceof Style ? label : new Style(label);
+  }
+
+  copy(factory) {
+    return copyComposite(this, factory ?? (() => new StyleButton()));
+  }
+}
+
+export function setButtonStyle(button, style) {
+  setStyle(button.box, style.box);
+  setStyle(button.label, style.label);
+  return button;
+}
+
+export class LinkText {
   constructor(textOrOptions = '', options = {}) {
     const opts = readText(textOrOptions, options);
     const box = new Link();
     const label = new Label();
+    box.label = label;
+    label.box = box;
     this.box = box;
     this.label = label;
 
     const boxDefaults = {
-      color: theme.ink,
-      hoverColor: theme.primary,
+      color: theme.colorText,
+      hoverColor: theme.colorPrimary,
       paddingX: 0,
       paddingY: 0,
       minWidth: 0,
@@ -418,7 +472,7 @@ export class TextLink {
     applyDefaults(
       label,
       {
-        fontFamily: theme.font,
+        fontFamily: theme.fontText,
         fontSize: 14,
         fontWeight: 400,
         fontStyle: 'normal',
@@ -429,23 +483,34 @@ export class TextLink {
       pickOptions(opts, LABEL_KEYS),
     );
     label.pointerEvents = 'none';
-    label.color = () => (box.hovered() ? box.hoverColor() : box.color());
-    label.position = () => box.position();
-    label.zIndex = () => box.zIndex() + 1;
-    label.visible = () => box.visible();
+    label.color = (self) =>
+      (self.box.hovered() ? self.box.hoverColor() : self.box.color());
+    label.zIndex = (self) => self.box.zIndex() + 1;
+    label.visible = (self) => self.box.visible();
     if (opts.ariaLabel === undefined && !hasDefault('ariaLabel')) {
-      box.ariaLabel = () => String(label.text() ?? '');
+      box.ariaLabel = (self) => String(self.label.text() ?? '');
     }
     if (opts.w === undefined && !hasDefault('w')) {
-      box.w = () =>
-        Math.max(box.minWidth(), label.w() + box.paddingX() * 2);
+      box.w = (self) =>
+        Math.max(
+          self.minWidth(),
+          self.label.w() + self.paddingX() * 2,
+        );
     }
     if (opts.h === undefined && !hasDefault('h')) {
-      box.h = () =>
-        Math.max(box.minHeight(), label.h() + box.paddingY() * 2);
+      box.h = (self) =>
+        Math.max(
+          self.minHeight(),
+          self.label.h() + self.paddingY() * 2,
+        );
     }
-    label.x = () => centerX(box, label);
-    label.y = () => centerY(box, label);
+    label.x = (self) => centerInX(self.box, self);
+    label.y = (self) => centerInY(self.box, self);
+    this.group = new Group(this);
+  }
+
+  copy(factory) {
+    return copyComposite(this, factory ?? (() => new LinkText()));
   }
 
   destroy() {
@@ -458,12 +523,14 @@ export class LinkButton {
     const opts = readText(textOrOptions, options);
     const box = new Link();
     const label = new Label();
+    box.label = label;
+    label.box = box;
     this.box = box;
     this.label = label;
 
     const boxDefaults = {
       variant: 'primary',
-      tone: null,
+      palette: null,
       disabled: false,
       minWidth: 88,
       minHeight: 42,
@@ -479,7 +546,7 @@ export class LinkButton {
     applyDefaults(
       label,
       {
-        fontFamily: theme.font,
+        fontFamily: theme.fontText,
         fontSize: 14,
         fontWeight: 600,
         lineHeight: 1.2,
@@ -493,22 +560,32 @@ export class LinkButton {
       box.shadow = '0 1px 2px rgba(15, 23, 42, 0.08)';
     }
     if (opts.ariaLabel === undefined && !hasDefault('ariaLabel')) {
-      box.ariaLabel = () => String(label.text() ?? '');
+      box.ariaLabel = (self) => String(self.label.text() ?? '');
     }
     if (opts.w === undefined && !hasDefault('w')) {
-      box.w = () =>
-        Math.max(box.minWidth(), label.w() + box.paddingX() * 2);
+      box.w = (self) =>
+        Math.max(
+          self.minWidth(),
+          self.label.w() + self.paddingX() * 2,
+        );
     }
     if (opts.h === undefined && !hasDefault('h')) {
-      box.h = () =>
-        Math.max(box.minHeight(), label.h() + box.paddingY() * 2);
+      box.h = (self) =>
+        Math.max(
+          self.minHeight(),
+          self.label.h() + self.paddingY() * 2,
+        );
     }
-    label.color = () => box.color();
-    label.position = () => box.position();
-    label.zIndex = () => box.zIndex() + 1;
-    label.visible = () => box.visible();
-    label.x = () => centerX(box, label);
-    label.y = () => centerY(box, label);
+    label.color = (self) => self.box.color();
+    label.zIndex = (self) => self.box.zIndex() + 1;
+    label.visible = (self) => self.box.visible();
+    label.x = (self) => centerInX(self.box, self);
+    label.y = (self) => centerInY(self.box, self);
+    this.group = new Group(this);
+  }
+
+  copy(factory) {
+    return copyComposite(this, factory ?? (() => new LinkButton()));
   }
 
   destroy() {
