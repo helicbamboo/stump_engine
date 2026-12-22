@@ -159,6 +159,34 @@ export class Input extends Component {
   }
 }
 
+function normalizeNativeTagName(value) {
+  if (typeof value !== 'string') {
+    throw new TypeError('Native tagName must be a non-empty string.');
+  }
+  const tagName = value.trim();
+  if (!tagName || /\s/.test(tagName)) {
+    throw new TypeError('Native tagName must be a non-empty string without whitespace.');
+  }
+  return tagName.toLowerCase();
+}
+
+export class Native extends Component {
+  static renderKind = 'native';
+
+  constructor(options = {}) {
+    const tagName = normalizeNativeTagName(options?.tagName ?? 'div');
+    super();
+    applyDefaults(
+      this,
+      {
+        tagName,
+        onMount: null,
+      },
+      options,
+    );
+  }
+}
+
 class Viewport extends Component {
   constructor() {
     super();

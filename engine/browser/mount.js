@@ -144,7 +144,14 @@ const EVENTS = [
 ];
 
 const PROPERTY_BY_EVENT = new Map(EVENTS);
-const RENDERABLE = new Set(['box', 'link', 'text', 'input', 'button']);
+const RENDERABLE = new Set([
+  'box',
+  'link',
+  'text',
+  'input',
+  'button',
+  'native',
+]);
 let activeMount = null;
 
 function current(component, key) {
@@ -163,6 +170,20 @@ function px(value) {
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
+}
+
+function nativeTagName(component) {
+  const value = current(component, 'tagName');
+  if (typeof value !== 'string') {
+    throw new TypeError('Native tagName must be a non-empty string.');
+  }
+  const tagName = value.trim();
+  if (!tagName || /\s/.test(tagName)) {
+    throw new TypeError(
+      'Native tagName must be a non-empty string without whitespace.',
+    );
+  }
+  return tagName.toLowerCase();
 }
 
 function setOptionalAttribute(element, name, value) {
@@ -238,7 +259,7 @@ function createRenderer(root, stage) {
   let lastFormBindings = new Map();
   const viewportInternal = getInternal(viewport);
 
-  function createEntry(component, kind) {
+  function createEntry(component, kind, tagName = null) {
     let element;
     if (kind === 'input') {
       element = document.createElement('input');
@@ -254,6 +275,9 @@ function createRenderer(root, stage) {
     } else if (kind === 'text') {
       element = document.createElement('div');
       element.className = 'stump-node stump-text';
+    } else if (kind === 'native') {
+      element = document.createElement(tagName);
+      element.className = 'stump-node stump-native';
     } else {
       element = document.createElement('div');
       element.className = 'stump-node stump-box';
@@ -271,11 +295,26 @@ function createRenderer(root, stage) {
     const entry = {
       element,
       kind,
+      tagName,
+      cleanup: null,
+      mounted: false,
       styles: new Map(),
       scrollDependent: true,
     };
     entries.set(component, entry);
     return entry;
+  }
+
+  function disposeEntry(entry) {
+    const cleanup = entry.cleanup;
+    entry.cleanup = null;
+    try {
+      cleanup?.();
+    } catch (error) {
+      console.error(error);
+    } finally {
+      entry.element.remove();
+    }
   }
 
   function applyCommon(component, entry) {
@@ -644,7 +683,18 @@ function createRenderer(root, stage) {
       const kind = internal.renderKind;
       let entry = entries.get(component);
       if (!entry) {
-        entry = createEntry(component, kind);
+        entry = createEntry(
+          component,
+          kind,
+          kind === 'native' ? nativeTagName(component) : null,
+        );
+      } else if (kind === 'native') {
+        const nextTagName = nativeTagName(component);
+        if (nextTagName !== entry.tagName) {
+          entries.delete(component);
+          disposeEntry(entry);
+          entry = createEntry(component, kind, nextTagName);
+        }
       }
       seen.add(component);
       if (scrollOnly && !entry.scrollDependent) {
@@ -664,6 +714,22 @@ function createRenderer(root, stage) {
         applyInput(component, entry, formBindings.get(component));
       }
 
+      if (kind === 'native' && !entry.mounted) {
+        entry.mounted = true;
+        const mountHandler = component.onMount;
+        if (typeof mountHandler === 'function') {
+          const cleanup = mountHandler.call(component, entry.element);
+          if (cleanup !== null && cleanup !== undefined) {
+            if (typeof cleanup !== 'function') {
+              throw new TypeError(
+                'Native onMount() must return a cleanup function or nothing.',
+              );
+            }
+            entry.cleanup = cleanup;
+          }
+        }
+      }
+
       if (!scrollOnly) {
         entry.scrollDependent = runtime.dependsOnAny(
           internal,
@@ -676,8 +742,8 @@ function createRenderer(root, stage) {
     if (!scrollOnly) {
       for (const [component, entry] of [...entries]) {
         if (!seen.has(component)) {
-          entry.element.remove();
           entries.delete(component);
+          disposeEntry(entry);
         }
       }
     }
@@ -720,7 +786,7 @@ function createRenderer(root, stage) {
 
   function destroy() {
     for (const entry of entries.values()) {
-      entry.element.remove();
+      disposeEntry(entry);
     }
     entries.clear();
     for (const entry of formEntries.values()) {

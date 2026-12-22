@@ -7,11 +7,13 @@ import {
   Form,
   Input,
   Link,
+  Native,
   Style,
   Text,
   copyObject,
   fixedPoint,
   formula,
+  installComponentMethods,
   runtime,
   setDefaults,
   setStyle,
@@ -83,6 +85,36 @@ test('component properties are stable update functions', () => {
   } finally {
     cleanup(a);
   }
+});
+
+test('Native exposes a tag name and an onMount callback as component properties', () => {
+  const onMount = () => {};
+  const canvas = new Native({
+    tagName: 'canvas',
+    x: 12,
+    w: 320,
+    onMount,
+  });
+
+  assert.equal(getInternal(canvas).renderKind, 'native');
+  assert.equal(canvas.tagName(), 'canvas');
+  assert.equal(canvas.x(), 12);
+  assert.equal(canvas.w(), 320);
+  assert.equal(canvas.onMount, onMount);
+
+  canvas.tagName = () => 'video';
+  assert.equal(canvas.tagName(), 'video');
+  cleanup(canvas);
+});
+
+test('Native rejects invalid tag names and defaults to div', () => {
+  const native = new Native();
+  assert.equal(native.tagName(), 'div');
+  cleanup(native);
+
+  assert.throws(() => new Native({ tagName: '' }), /non-empty string/);
+  assert.throws(() => new Native({ tagName: 'my tag' }), /without whitespace/);
+  assert.throws(() => new Native({ tagName: () => 'canvas' }), /non-empty string/);
 });
 
 test('components use window coordinates without selecting a CSS position mode', () => {
@@ -394,6 +426,234 @@ test('directional layout helpers place components on all four sides', () => {
     assert.equal(target.y(), 184);
   } finally {
     cleanup(reference, target);
+  }
+});
+
+test('component layout methods mutate and return the current component', () => {
+  const reference = new Box({
+    x: 200,
+    y: 180,
+    w: 80,
+    h: 40,
+  });
+  const target = new Box({ w: 30, h: 20 });
+
+  try {
+    assert.equal(
+      target.below(reference, () => reference.x() / 20),
+      target,
+    );
+    assert.equal(target.y(), 230);
+    reference.x = 300;
+    assert.equal(target.y(), 235);
+
+    assert.equal(target.leftOf(reference, 8), target);
+    assert.equal(target.x(), 262);
+    target.w = 40;
+    assert.equal(target.x(), 252);
+
+    assert.equal(target.rightOf(reference, 8), target);
+    assert.equal(target.x(), 388);
+
+    assert.equal(target.above(reference, 6), target);
+    assert.equal(target.y(), 154);
+    target.h = 40;
+    assert.equal(target.y(), 134);
+    reference.h = 60;
+    assert.equal(target.y(), 134);
+
+    assert.equal(target.insideRight(reference, 5), target);
+    assert.equal(target.x(), 335);
+    target.w = 20;
+    assert.equal(target.x(), 355);
+
+    assert.equal(target.insideBottom(reference, 7), target);
+    assert.equal(target.y(), 193);
+    target.h = 10;
+    assert.equal(target.y(), 223);
+
+    assert.equal(target.centerInX(reference), target);
+    assert.equal(target.x(), 330);
+    assert.equal(target.centerInY(reference), target);
+    assert.equal(target.y(), 205);
+
+    reference.x = 100;
+    reference.y = 50;
+    reference.w = 200;
+    reference.h = 100;
+    target.w = 50;
+    target.h = 30;
+    assert.equal(target.x(), 175);
+    assert.equal(target.y(), 85);
+  } finally {
+    cleanup(reference, target);
+  }
+});
+
+test('component style methods return the receiver and support conditions', () => {
+  const box = new Box({
+    active: false,
+    radius: 2,
+    w: 40,
+  });
+  const styleBase = new Style({ radius: 4 });
+  const styleActive = new Style({
+    radius: 8,
+    x: (self) => self.w() + 100,
+  });
+  const styleNormal = new Style({
+    radius: 5,
+    x: (self) => self.w() + 10,
+  });
+
+  try {
+    const result = box
+      .setStyle(styleBase)
+      .setStyleWhen(
+        (self) => self.active(),
+        styleActive,
+        styleNormal,
+      );
+    assert.equal(result, box);
+    assert.equal(box.radius(), 5);
+    assert.equal(box.x(), 50);
+
+    box.active = true;
+    assert.equal(box.radius(), 8);
+    assert.equal(box.x(), 140);
+
+    box.w = 60;
+    assert.equal(box.x(), 160);
+    box.active = false;
+    assert.equal(box.radius(), 5);
+    assert.equal(box.x(), 70);
+
+    const second = new Box({ radius: 2 });
+    try {
+      assert.equal(
+        second.setStyleWhen(
+          () => true,
+          new Style({ radius: 9 }),
+        ),
+        second,
+      );
+      assert.equal(second.radius(), 9);
+    } finally {
+      cleanup(second);
+    }
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('copied components inherit chain methods and use their own geometry', () => {
+  const reference = new Box({
+    x: 100,
+    y: 80,
+    w: 240,
+    h: 120,
+  });
+  const source = new Box({ w: 30, h: 20 })
+    .insideRight(reference, 5)
+    .insideBottom(reference, 4);
+  const copy = source.copy();
+  const mirror = source.copyMirror();
+
+  try {
+    assert.equal(source.x(), 305);
+    assert.equal(source.y(), 176);
+
+    copy.w = 50;
+    copy.h = 30;
+    assert.equal(copy.x(), 285);
+    assert.equal(copy.y(), 166);
+    assert.equal(source.x(), 305);
+    assert.equal(source.y(), 176);
+
+    assert.equal(mirror.insideRight(reference, 5), mirror);
+    mirror.w = 60;
+    assert.equal(mirror.x(), 275);
+    assert.equal(source.x(), 305);
+  } finally {
+    cleanup(mirror, copy, source, reference);
+  }
+});
+
+test('installed component methods are validated and reserved', () => {
+  assert.throws(
+    () => installComponentMethods(null),
+    /expects a plain object/,
+  );
+  assert.throws(
+    () => installComponentMethods({ probeMethod: 1 }),
+    /must be a function/,
+  );
+  assert.throws(
+    () => installComponentMethods({ destroy() {} }),
+    /already exists/,
+  );
+  assert.throws(
+    () => installComponentMethods({
+      probeMethodGood() {},
+      probeMethodBad: true,
+    }),
+    /must be a function/,
+  );
+  assert.equal('probeMethodGood' in Component.prototype, false);
+
+  installComponentMethods({
+    probeMethod(multiplier) {
+      this.x = (self) => self.w() * multiplier;
+      return this;
+    },
+  });
+  const box = new Box({ w: 10 });
+
+  try {
+    assert.equal(box.probeMethod(3), box);
+    assert.equal(box.x(), 30);
+    assert.throws(
+      () => new Box({ below: () => 0 }),
+      /reserved/,
+    );
+    assert.throws(
+      () => {
+        box.below = 0;
+      },
+      /reserved/,
+    );
+    assert.throws(
+      () => Object.defineProperty(box, 'setStyle', { value: 0 }),
+      /reserved/,
+    );
+    assert.equal(typeof box.below, 'function');
+    assert.equal(typeof box.setStyle, 'function');
+    assert.throws(
+      () => installComponentMethods({ probeMethod() {} }),
+      /already exists/,
+    );
+    assert.throws(
+      () => new Style({ probeMethod: () => 0 }),
+      /reserved/,
+    );
+    assert.throws(
+      () => new Style({ below: () => 0 }),
+      /reserved/,
+    );
+    assert.throws(
+      () => new Style({ setStyle: () => 0 }),
+      /reserved/,
+    );
+    assert.throws(
+      () => setDefaults({ setStyle: () => 0 }),
+      /reserved/,
+    );
+    assert.throws(
+      () => setDefaults({ below: () => 0 }),
+      /reserved/,
+    );
+  } finally {
+    cleanup(box);
   }
 });
 

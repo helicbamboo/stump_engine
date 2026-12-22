@@ -5,6 +5,7 @@ export {
   copyObject,
   formula,
   hasDefault,
+  installComponentMethods,
   setDefaults,
   setStyle,
   setStyleWhen,
@@ -16,5 +17,5 @@ export {
   runtime,
 } from './core/runtime.js';
 export { Form } from './core/forms.js';
-export { Box, Input, Link, Text, viewport } from './core/primitives.js';
+export { Box, Input, Link, Native, Text, viewport } from './core/primitives.js';
 export { mount } from './browser/mount.js';

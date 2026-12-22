@@ -1,4 +1,8 @@
-import { Style, viewport } from '../engine/index.js';
+import {
+  Style,
+  installComponentMethods,
+  viewport,
+} from '../engine/index.js';
 
 export const styleVisible = Object.freeze(
   new Style({ visible: true }),
@@ -474,3 +478,82 @@ export function getLineHeight(fontSize, lineHeight = 1.6) {
 export function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
+
+const layoutAbove = above;
+const layoutBelow = below;
+const layoutCenterInX = centerInX;
+const layoutCenterInY = centerInY;
+const layoutInsideBottom = insideBottom;
+const layoutInsideRight = insideRight;
+const layoutLeftOf = leftOf;
+const layoutRightOf = rightOf;
+
+function readMethodOption(value, receiver) {
+  return typeof value === 'function'
+    ? value.call(receiver, receiver)
+    : value;
+}
+
+installComponentMethods({
+  below(reference, gap = 0) {
+    this.y = (self) => layoutBelow(
+      reference,
+      readMethodOption(gap, self),
+    );
+    return this;
+  },
+
+  above(reference, gap = 0) {
+    this.y = (self) => layoutAbove(
+      reference,
+      self,
+      readMethodOption(gap, self),
+    );
+    return this;
+  },
+
+  leftOf(reference, gap = 0) {
+    this.x = (self) => layoutLeftOf(
+      reference,
+      self,
+      readMethodOption(gap, self),
+    );
+    return this;
+  },
+
+  rightOf(reference, gap = 0) {
+    this.x = (self) => layoutRightOf(
+      reference,
+      readMethodOption(gap, self),
+    );
+    return this;
+  },
+
+  insideRight(reference, padding = 0) {
+    this.x = (self) => layoutInsideRight(
+      reference,
+      self,
+      readMethodOption(padding, self),
+    );
+    return this;
+  },
+
+  insideBottom(reference, padding = 0) {
+    this.y = (self) => layoutInsideBottom(
+      reference,
+      self,
+      readMethodOption(padding, self),
+    );
+    return this;
+  },
+
+  centerInX(reference) {
+    this.x = (self) => layoutCenterInX(reference, self);
+    return this;
+  },
+
+  centerInY(reference) {
+    this.y = (self) => layoutCenterInY(reference, self);
+    return this;
+  },
+});

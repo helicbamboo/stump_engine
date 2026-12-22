@@ -10,6 +10,8 @@ const RESERVED_METHODS = new Set([
   'copyMirror',
   'copySnapshot',
   'restoreFormulas',
+  'setStyle',
+  'setStyleWhen',
 ]);
 const EVENT_PROPERTY = /^on[A-Z]/;
 const targetByProxy = new WeakMap();
@@ -80,6 +82,9 @@ export function applyDefaults(component, defaults, options = {}) {
   const resolved = new Map();
   if (defaults && typeof defaults === 'object') {
     for (const [key, value] of Object.entries(defaults)) {
+      if (value !== undefined && RESERVED_METHODS.has(key)) {
+        throw new Error(`Component default property "${key}" is reserved.`);
+      }
       if (value !== undefined && !globalDefaults.has(key)) {
         resolved.set(key, value);
       }
@@ -90,7 +95,10 @@ export function applyDefaults(component, defaults, options = {}) {
   }
   if (options && typeof options === 'object') {
     for (const [key, value] of Object.entries(options)) {
-      if (value !== undefined && !RESERVED_METHODS.has(key)) {
+      if (value !== undefined && RESERVED_METHODS.has(key)) {
+        throw new Error(`Component property "${key}" is reserved.`);
+      }
+      if (value !== undefined) {
         resolved.set(key, value);
       }
     }
@@ -1375,7 +1383,7 @@ const proxyHandler = {
     }
     const internal = internalsByTarget.get(target);
     if (RESERVED_METHODS.has(key) && !internal.state.has(key)) {
-      return Reflect.set(target, key, value, receiver);
+      throw new Error(`Component property "${String(key)}" is reserved.`);
     }
     assignState(internal, key, value);
     return true;
@@ -1386,6 +1394,9 @@ const proxyHandler = {
       return Reflect.defineProperty(target, key, descriptor);
     }
     const internal = internalsByTarget.get(target);
+    if (RESERVED_METHODS.has(key) && !internal.state.has(key)) {
+      throw new Error(`Component property "${String(key)}" is reserved.`);
+    }
     ensureOwnPlaceholder(target, key);
     assignState(internal, key, descriptor.value);
     return true;
@@ -1543,6 +1554,14 @@ export class Component {
     return () => handlers.delete(handler);
   }
 
+  setStyle(style) {
+    return setStyle(this, style);
+  }
+
+  setStyleWhen(condition, style, styleNormal) {
+    return setStyleWhen(this, condition, style, styleNormal);
+  }
+
   copy(factory) {
     const source = getInternal(this);
     requireCopyable(source, 'copy');
@@ -1691,6 +1710,40 @@ export class Component {
     internal.owned.clear();
     internal.eventListeners.clear();
     runtime.unregister(internal.proxy);
+  }
+}
+
+export function installComponentMethods(methods) {
+  if (!isPlainObject(methods)) {
+    throw new TypeError('installComponentMethods() expects a plain object.');
+  }
+
+  const entries = Object.entries(methods);
+  for (const [name, method] of entries) {
+    if (typeof method !== 'function') {
+      throw new TypeError(
+        `Component method "${name}" must be a function.`,
+      );
+    }
+    if (
+      RESERVED_METHODS.has(name) ||
+      name in Component.prototype ||
+      name === 'constructor' ||
+      name === '__proto__' ||
+      name === 'prototype'
+    ) {
+      throw new Error(`Component method "${name}" already exists.`);
+    }
+  }
+
+  for (const [name, method] of entries) {
+    Object.defineProperty(Component.prototype, name, {
+      value: method,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    });
+    RESERVED_METHODS.add(name);
   }
 }
 

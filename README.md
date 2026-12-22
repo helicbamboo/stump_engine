@@ -486,6 +486,38 @@ const next = new Label({
 
 浏览器端使用真实 DOM 排版读取折行后的尺寸，因此 `below(description, 8)` 读取 `description.h()` 时能得到当前自动换行高度。`whiteSpace: 'pre'` 可以关闭自动换行，`overflowWrap` 可以覆盖长单词的断开方式。没有 DOM 的 Node 环境使用近似字宽估算，只用于运行时和布局逻辑测试。
 
+### 原生 DOM 组件
+
+`Native` 是由 Stump 定位、内部交给浏览器或第三方代码管理的叶组件。`tagName` 决定引擎用 `document.createElement()` 创建的节点，默认是 `'div'`。引擎只设置 `x`、`y`、`w`、`h`、显隐等公共外框属性，不接管节点内部：
+
+```js
+const chartBox = new Native({
+  tagName: 'canvas',
+
+  onMount(element) {
+    const context = element.getContext('2d');
+    const resizeObserver = new ResizeObserver(() => {
+      // 读取当前尺寸并重绘
+    });
+
+    resizeObserver.observe(element);
+    return () => resizeObserver.disconnect();
+  },
+});
+
+chartBox.x = 24;
+chartBox.y = 80;
+chartBox.w = () => viewport.w() - 48;
+chartBox.h = 320;
+chartBox.onClick = (event) => {
+  console.log(event);
+};
+```
+
+`onMount(element)` 是直接保存的原始回调，在节点创建、挂载并应用外框属性后调用一次，`this` 指向该组件。它可以返回一个同步清理函数；组件被销毁、标签改变或页面卸载时，引擎先执行清理，再移除节点。现有的 `onClick`、`onPointerEnter`、`onKeyDown` 等原生事件桥接同样适用于 `Native`。
+
+`tagName` 仍是普通组件属性。它当前的求值结果改变时，旧节点会被清理并移除，引擎随后创建新标签并重新调用 `onMount`。第一版只创建 HTML 命名空间下的新节点：不接管页面已有的 DOM 节点，也不会把任意 DOM 属性自动映射成响应式 Stump 属性；这些内容由 `onMount` 中的原生代码自行管理。节点里的子 DOM 对 Stump 不可见，因此它仍是一个不透明的叶组件，不算 Stump 的容器。
+
 ### 标准库
 
 标准库位于 `stdlib/index.js`。
@@ -497,6 +529,20 @@ b.x = () => rightOf(a, 14);
 c.x = () => leftOf(a, c, 8);
 d.y = () => below(c, 12);
 ```
+
+标准库也会把同一组定位能力安装为组件方法。每个方法修改当前组件的对应属性后返回当前组件，所以可以继续链式调用；连续定位同一坐标时，后一次调用覆盖前一次：
+
+```js
+const title = new Label('Rotor', {
+  fontSize: 48,
+})
+  .below(eyebrow, 12)
+  .setStyleWhen(isViewportNarrow, new Style({
+    fontSize: 36,
+  }));
+```
+
+定位方法有 `below(reference, gap?)`、`above(reference, gap?)`、`leftOf(reference, gap?)`、`rightOf(reference, gap?)`、`insideRight(reference, padding?)`、`insideBottom(reference, padding?)`、`centerInX(reference)` 和 `centerInY(reference)`。`gap` 与 `padding` 可以是数值或读取当前值的更新函数，例如 `.below(anchor, getSectionPadding)`。这些方法仍然只是给普通属性写入更新函数，不创建游标、容器或组件树，也没有“上一个组件”。`setStyle(style)` 和 `setStyleWhen(condition, style, styleNormal?)` 是组件自身的样式方法，不依赖标准库。
 
 `setStackX(items, options?)` 和 `setStackY(items, options?)` 给一组组件写入普通的位置更新函数，并返回一个只描述这组组件整体几何的 `Style`。它不创建容器、游标或组件树；返回值的 `x()`、`y()`、`w()`、`h()` 可以继续作为外层布局的起点或成员：
 
@@ -788,7 +834,8 @@ snapshot.x(); // 12，不影响 a
 
 `engine/index.js` 导出：
 
-- `Component`：组件基类，提供 `create()`、`setDefaults()`、`own()`、`listen()`、`destroy()`、`copy()`、`copyMirror()`、`copySnapshot()` 和 `restoreFormulas()`。
+- `Component`：组件基类，提供 `create()`、`setDefaults()`、`own()`、`listen()`、`setStyle()`、`setStyleWhen()`、`destroy()`、`copy()`、`copyMirror()`、`copySnapshot()` 和 `restoreFormulas()`。
+- `installComponentMethods(methods)`：把一组方法安装到 `Component.prototype` 并把方法名列为保留属性；标准库用它安装定位方法，校验失败时不会产生部分安装。
 - `Style`：保存可复用属性更新函数的普通类，不是组件，不参与渲染或生命周期。
 - `setStyle(target, style)`：把样式实例声明的属性套用到组件、其他样式实例或它们的一层数组，原样返回 `target`。
 - `setStyleWhen(target, condition, style, styleNormal?)`：对一个目标或一层目标数组先应用可选的普通样式，再在条件为真时用 `style` 覆盖各自属性；省略 `styleNormal` 时只叠加条件覆盖，原样返回 `target`。
@@ -797,7 +844,7 @@ snapshot.x(); // 12，不影响 a
 - `formula(recipe)`：为一类依赖当前组件自身的公式保存可重建的配方。
 - `copyObject(source, factory?)`：复制普通组合对象及其组件图，保持共享引用与循环引用，并把组合内部的组件引用改接到新副本；传入组件时转调该组件的 `.copy(factory?)`。
 - `fixedPoint(initial, recipe)`：为显式标记的自引用公式求取自洽结果；普通循环仍然报错。
-- `Box`、`Text`、`Input`、`Link`：基础渲染组件。
+- `Box`、`Text`、`Input`、`Link`、`Native`：基础渲染组件；`Native` 用 `tagName` 创建任意 HTML 元素，并通过 `onMount(element)` 把节点内部交给原生代码管理。
 - `Form`：管理独立输入框和提交按钮在浏览器中的表单归属；不是组件，不建立组件树，也不销毁控件。
 - `viewport`：响应式可视区对象，包含更新函数属性 `w`、`h` 和当前滚动偏移 `scrollY`。窗口坐标下，固定元素不依赖 `scrollY`，页面内容通常写成 `() => 文档坐标 - viewport.scrollY()`。
 - `mount(options?)`：注入引擎样式、创建根节点并开始渲染。`mount({ scroll: true })` 启用根容器的原生滚动，并返回带 `root`、`render()`、`scrollTo()` 和 `unmount()` 的挂载句柄。
@@ -805,4 +852,4 @@ snapshot.x(); // 12，不影响 a
 
 ## 当前边界
 
-这是一个用于验证设计思想的可用原型，不是生产 UI 框架。它目前只面向浏览器，每个页面使用一个全局运行时和一个挂载点；渲染按 revision 合并更新并同步 DOM 属性，没有虚拟 DOM；文字宽度和自动换行由浏览器真实排版测量，Node 测试环境使用近似估算；支持页面层滚动，但尚不包含裁剪、嵌套滚动容器、拖拽排序、可访问性自动审计或热重载。用户语言直接采用 JavaScript ES Module，因此没有另一套解析器、编译器或语法转换层。
+这是一个用于验证设计思想的可用原型，不是生产 UI 框架。它目前只面向浏览器，每个页面使用一个全局运行时和一个挂载点；渲染按 revision 合并更新并同步 DOM 属性，没有虚拟 DOM；`Native` 只能创建由引擎拥有的叶节点，尚不能接管已有 DOM，也不能把整棵 Stump 页面作为原生页面中的局部区域嵌入；文字宽度和自动换行由浏览器真实排版测量，Node 测试环境使用近似估算；支持页面层滚动，但尚不包含裁剪、嵌套滚动容器、拖拽排序、可访问性自动审计或热重载。用户语言直接采用 JavaScript ES Module，因此没有另一套解析器、编译器或语法转换层。
