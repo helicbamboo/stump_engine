@@ -43,6 +43,7 @@ export async function buildHtml({
   description = '',
   favicon = '',
   lang = 'zh-CN',
+  version = '',
   minify = false,
 } = {}) {
   if (typeof entry !== 'string' || entry.length === 0) {
@@ -75,6 +76,9 @@ export async function buildHtml({
 
   const safeTitle = escapeHtml(title);
   const safeDescription = escapeHtml(description);
+  const versionText = String(version || '').trim();
+  const generator = versionText ? `Stump Engine ${versionText}` : 'Stump Engine';
+  const safeGenerator = escapeHtml(generator);
   const iconHref = faviconHref(favicon);
   const descriptionMeta = safeDescription
     ? `\n  <meta name="description" content="${safeDescription}">`
@@ -88,7 +92,7 @@ export async function buildHtml({
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="generator" content="Stump Engine">${descriptionMeta}${faviconLink}
+  <meta name="generator" content="${safeGenerator}">${descriptionMeta}${faviconLink}
   <title>${safeTitle}</title>
   <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#f1f4f8}</style>
 </head>
@@ -109,6 +113,7 @@ ${inlineModule(moduleCode)}
     title,
     description: String(description || ''),
     favicon: iconHref,
+    version: versionText,
     bytes: Buffer.byteLength(html),
   };
 }

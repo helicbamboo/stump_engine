@@ -181,10 +181,133 @@ export class Native extends Component {
       {
         tagName,
         onMount: null,
+        attributes: {},
+        styles: {},
+        text: null,
+        options: [],
+        value: '',
+        checked: false,
+        files: null,
       },
       options,
     );
   }
+
+  setValue(value) {
+    const next = String(value ?? '');
+    this.value = next;
+    runNativeCommand(this, 'setValue', [next]);
+    return this;
+  }
+
+  getValue() {
+    return String(this.value() ?? '');
+  }
+
+  clearValue() {
+    this.value = '';
+    this.files = [];
+    runNativeCommand(this, 'clearValue');
+    return this;
+  }
+
+  setAttributes(attributes) {
+    if (
+      attributes === null ||
+      typeof attributes !== 'object' ||
+      Array.isArray(attributes)
+    ) {
+      throw new TypeError('Native attributes must be a plain object.');
+    }
+    this.attributes = { ...attributes };
+    runNativeCommand(this, 'setAttributes', [{ ...attributes }]);
+    return this;
+  }
+
+  setText(text) {
+    const next = String(text ?? '');
+    this.text = next;
+    runNativeCommand(this, 'setText', [next]);
+    return this;
+  }
+
+  getFiles() {
+    const files = this.files();
+    return Array.isArray(files) ? [...files] : [];
+  }
+
+  getFile(index = 0) {
+    return this.getFiles()[index] ?? null;
+  }
+
+  focus(options) {
+    runNativeCommand(this, 'focus', [options]);
+    return this;
+  }
+
+  blur() {
+    runNativeCommand(this, 'blur');
+    return this;
+  }
+
+  click() {
+    runNativeCommand(this, 'click');
+    return this;
+  }
+
+  select() {
+    runNativeCommand(this, 'select');
+    return this;
+  }
+
+  insertText(text) {
+    runNativeCommand(this, 'insertText', [String(text ?? '')]);
+    return this;
+  }
+
+  copySelection() {
+    return runNativeCommand(this, 'copySelection') === true;
+  }
+}
+
+const nativeExecutors = new WeakMap();
+const pendingNativeCommands = new WeakMap();
+
+function runNativeCommand(component, command, args = []) {
+  const internal = getInternal(component);
+  if (internal.destroyed) {
+    throw new Error(`Cannot run native command on destroyed component ${internal.label}.`);
+  }
+  const executor = nativeExecutors.get(internal);
+  if (executor) {
+    return executor(command, args);
+  }
+  let pending = pendingNativeCommands.get(internal);
+  if (!pending) {
+    pending = [];
+    pendingNativeCommands.set(internal, pending);
+  }
+  pending.push([command, args]);
+  runtime.invalidate();
+  return undefined;
+}
+
+export function bindNativeExecutor(component, executor) {
+  const internal = getInternal(component);
+  const bound = (command, args = []) => executor(command, args);
+  nativeExecutors.set(internal, bound);
+  const pending = pendingNativeCommands.get(internal);
+  pendingNativeCommands.delete(internal);
+  if (pending) {
+    for (const [command, args] of pending) {
+      bound(command, args);
+    }
+  }
+  return () => {
+    if (nativeExecutors.get(internal) === bound) {
+      nativeExecutors.delete(internal);
+    }
+  };
 }
 
 class Viewport extends Component {

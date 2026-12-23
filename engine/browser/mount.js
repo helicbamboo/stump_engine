@@ -1,6 +1,7 @@
 import { getInternal } from '../core/component.js';
 import { forEachForm } from '../core/forms.js';
 import {
+  bindNativeExecutor,
   setViewportScrollY,
   viewport,
 } from '../core/primitives.js';
@@ -141,6 +142,12 @@ const EVENTS = [
   ['focus', 'onFocus'],
   ['blur', 'onBlur'],
   ['wheel', 'onWheel'],
+  ['dragenter', 'onDragEnter'],
+  ['dragover', 'onDragOver'],
+  ['dragleave', 'onDragLeave'],
+  ['drop', 'onDrop'],
+  ['load', 'onLoad'],
+  ['error', 'onError'],
 ];
 
 const PROPERTY_BY_EVENT = new Map(EVENTS);
@@ -194,6 +201,55 @@ function setOptionalAttribute(element, name, value) {
   element.setAttribute(name, value === true ? '' : String(value));
 }
 
+function readRecord(value) {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value
+    : {};
+}
+
+const UNITLESS_STYLES = new Set([
+  'animationIterationCount',
+  'flex',
+  'flexGrow',
+  'flexShrink',
+  'fontWeight',
+  'lineHeight',
+  'opacity',
+  'order',
+  'tabSize',
+  'zIndex',
+  'zoom',
+]);
+
+function toCssPropertyName(property) {
+  if (property.startsWith('--')) {
+    return property;
+  }
+  if (property.includes('-')) {
+    return property;
+  }
+  return property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+}
+
+function toPropertyCamelCase(property) {
+  return property.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+}
+
+function normalizeNativeStyleValue(property, value) {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  if (
+    typeof value === 'number'
+    && Number.isFinite(value)
+    && !property.startsWith('--')
+    && !UNITLESS_STYLES.has(toPropertyCamelCase(property))
+  ) {
+    return `${value}px`;
+  }
+  return String(value);
+}
+
 function ensureStyle() {
   let style = document.getElementById(STYLE_ID);
   if (!style) {
@@ -211,12 +267,33 @@ function dispatchEvent(component, kind, type, event) {
     return;
   }
 
-  if (kind === 'input' && (type === 'input' || type === 'change')) {
-    component.value = event.currentTarget.value;
+  if (type === 'input' || type === 'change') {
+    const element = event.currentTarget;
+    if (kind === 'input') {
+      component.value = element.value;
+    } else if (kind === 'native') {
+      if ('value' in element) {
+        component.value = element.value;
+      }
+      if (element.type === 'checkbox' || element.type === 'radio') {
+        component.checked = element.checked;
+      }
+      if (element.type === 'file') {
+        component.files = [...element.files];
+      }
+    }
   }
 
-  if (type === 'pointerdown' && event.currentTarget.tabIndex >= 0) {
-    event.currentTarget.focus({ preventScroll: true });
+  const element = event.currentTarget;
+  const handlesPointerFocus = element.matches(
+    'a[href], button, input, select, textarea, summary',
+  );
+  if (
+    type === 'pointerdown'
+    && element.tabIndex >= 0
+    && !handlesPointerFocus
+  ) {
+    element.focus({ preventScroll: true });
   }
 
   const listeners = internal.eventListeners.get(type);
@@ -297,8 +374,12 @@ function createRenderer(root, stage) {
       kind,
       tagName,
       cleanup: null,
+      nativeCleanup: null,
       mounted: false,
       styles: new Map(),
+      nativeAttributes: new Set(),
+      nativeStyles: new Map(),
+      nativeOptionsSignature: null,
       scrollDependent: true,
     };
     entries.set(component, entry);
@@ -310,10 +391,197 @@ function createRenderer(root, stage) {
     entry.cleanup = null;
     try {
       cleanup?.();
+      entry.nativeCleanup?.();
     } catch (error) {
       console.error(error);
     } finally {
+      entry.nativeCleanup = null;
       entry.element.remove();
+    }
+  }
+
+  function syncNativeAttributes(component, entry) {
+    const attributes = readRecord(current(component, 'attributes'));
+    const nextKeys = new Set(
+      Object.keys(attributes).filter(
+        (name) => attributes[name] !== undefined,
+      ),
+    );
+
+    for (const name of entry.nativeAttributes) {
+      if (!nextKeys.has(name)) {
+        entry.element.removeAttribute(name);
+      }
+    }
+    for (const name of nextKeys) {
+      setOptionalAttribute(entry.element, name, attributes[name]);
+    }
+    entry.nativeAttributes = nextKeys;
+  }
+
+  function restoreNativeStyle(entry, property) {
+    const cssName = toCssPropertyName(property);
+    const baseValue = entry.styles.get(toPropertyCamelCase(property));
+    if (baseValue === undefined) {
+      entry.element.style.removeProperty(cssName);
+    } else {
+      entry.element.style.setProperty(cssName, baseValue);
+    }
+  }
+
+  function syncNativeStyles(component, entry) {
+    const styles = readRecord(current(component, 'styles'));
+    const nextKeys = new Set();
+
+    for (const [property, rawValue] of Object.entries(styles)) {
+      if (rawValue === undefined) {
+        continue;
+      }
+      nextKeys.add(property);
+      const value = normalizeNativeStyleValue(property, rawValue);
+      if (value === '') {
+        entry.element.style.removeProperty(toCssPropertyName(property));
+      } else {
+        entry.element.style.setProperty(
+          toCssPropertyName(property),
+          value,
+        );
+      }
+      entry.nativeStyles.set(property, value);
+    }
+
+    for (const property of [...entry.nativeStyles.keys()]) {
+      if (!nextKeys.has(property)) {
+        entry.nativeStyles.delete(property);
+        restoreNativeStyle(entry, property);
+      }
+    }
+  }
+
+  function syncNativeOptions(component, entry) {
+    if (entry.tagName !== 'select' && entry.tagName !== 'datalist') {
+      return;
+    }
+    const rawOptions = current(component, 'options');
+    const optionsValue = Array.isArray(rawOptions) ? rawOptions : [];
+    const normalized = optionsValue.map((option) => ({
+      value: String(option?.value ?? ''),
+      label: String(option?.label ?? option?.value ?? ''),
+      disabled: Boolean(option?.disabled),
+    }));
+    const signature = JSON.stringify(normalized);
+    if (signature === entry.nativeOptionsSignature) {
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    for (const option of normalized) {
+      const node = document.createElement('option');
+      node.value = option.value;
+      node.textContent = option.label;
+      node.disabled = option.disabled;
+      fragment.appendChild(node);
+    }
+    entry.element.replaceChildren(fragment);
+    entry.nativeOptionsSignature = signature;
+  }
+
+  function applyNative(component, entry) {
+    syncNativeAttributes(component, entry);
+    syncNativeStyles(component, entry);
+    syncNativeOptions(component, entry);
+
+    const text = current(component, 'text');
+    if (text !== null && text !== undefined) {
+      const nextText = String(text);
+      if (entry.element.textContent !== nextText) {
+        entry.element.textContent = nextText;
+      }
+    }
+
+    const value = current(component, 'value');
+    if (
+      value !== null
+      && value !== undefined
+      && 'value' in entry.element
+    ) {
+      const nextValue = String(value);
+      if (entry.element.value !== nextValue) {
+        entry.element.value = nextValue;
+      }
+    }
+
+    if (
+      entry.element.type === 'checkbox'
+      || entry.element.type === 'radio'
+    ) {
+      const nextChecked = Boolean(current(component, 'checked'));
+      if (entry.element.checked !== nextChecked) {
+        entry.element.checked = nextChecked;
+      }
+    }
+  }
+
+  function executeNativeCommand(component, entry, command, args = []) {
+    const element = entry.element;
+    if (command === 'setValue') {
+      if ('value' in element && element.value !== args[0]) {
+        element.value = args[0];
+      }
+      return;
+    }
+    if (command === 'clearValue') {
+      if ('value' in element) {
+        element.value = '';
+      }
+      return;
+    }
+    if (command === 'setAttributes') {
+      syncNativeAttributes(component, entry);
+      return;
+    }
+    if (command === 'setText') {
+      if (element.textContent !== args[0]) {
+        element.textContent = args[0];
+      }
+      return;
+    }
+    if (command === 'focus') {
+      element.focus(args[0]);
+      return;
+    }
+    if (command === 'blur') {
+      element.blur();
+      return;
+    }
+    if (command === 'click') {
+      element.click();
+      return;
+    }
+    if (command === 'select') {
+      element.select?.();
+      return;
+    }
+    if (command === 'insertText') {
+      const text = String(args[0] ?? '');
+      if (typeof element.setRangeText === 'function') {
+        const start = element.selectionStart ?? element.value.length;
+        const end = element.selectionEnd ?? start;
+        element.setRangeText(text, start, end, 'end');
+      } else if ('value' in element) {
+        element.value = `${element.value ?? ''}${text}`;
+      } else {
+        element.textContent = `${element.textContent ?? ''}${text}`;
+      }
+      component.value = 'value' in element ? element.value : element.textContent;
+      if (typeof Event === 'function') {
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return;
+    }
+    if (command === 'copySelection') {
+      element.select?.();
+      return document.execCommand?.('copy') === true;
     }
   }
 
@@ -712,6 +980,16 @@ function createRenderer(root, stage) {
         applyText(component, entry);
       } else if (kind === 'input') {
         applyInput(component, entry, formBindings.get(component));
+      } else if (kind === 'native') {
+        applyNative(component, entry);
+      }
+
+      if (kind === 'native' && !entry.nativeCleanup) {
+        entry.nativeCleanup = bindNativeExecutor(
+          component,
+          (command, args) =>
+            executeNativeCommand(component, entry, command, args),
+        );
       }
 
       if (kind === 'native' && !entry.mounted) {

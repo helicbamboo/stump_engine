@@ -1,24 +1,41 @@
 import {
   Box,
-  Native,
   Style,
+  downloadBlob,
+  listenGlobal,
   mount,
   setDefaults,
+  setStyleWhen,
   viewport,
+  writeClipboardText,
 } from '../engine/index.js';
 
 import {
   Button,
+  CheckboxInput,
+  FilePicker,
   Group,
+  ImageBox,
   Label,
+  NumberInput,
+  RangeInput,
+  SelectBox,
   StyleButton,
+  TextArea,
+  below,
+  bottomEdge,
+  centerInX,
   centerInY,
   centerOffset,
   clamp,
   fitWidth,
+  insideRight,
   leftOf,
+  rightEdge,
   rightOf,
   setButtonStyle,
+  setStackX,
+  setStackY,
   setVisibleWhen,
 } from '../stdlib/index.js';
 
@@ -89,6 +106,12 @@ const stateApp = new Box({
   inspectLength: '0',
   inspectEncoding: 'UTF-8',
   inspectMime: 'TEXT',
+  inspectHex: '',
+  inspectPreviewMode: 'empty',
+  inspectPreviewText: '',
+  inspectPreviewImage: '',
+  inspectPreviewTitle: '',
+  inspectPreviewMessage: '',
   toastVisible: false,
   toastText: '',
   toastIsError: false,
@@ -102,10 +125,6 @@ function getPanelColor() {
   return isFlatUi() ? '#f7f7f7' : COLORS.surface;
 }
 
-function getControlSurface() {
-  return COLORS.surface;
-}
-
 function getBorderColor() {
   return isFlatUi() ? 'transparent' : COLORS.line;
 }
@@ -115,36 +134,19 @@ function getStrongBorderColor() {
 }
 
 function getActiveColor() {
-  return isFlatUi() ? COLORS.activeFlat : COLORS.active;
+  return isFlatUi() ? COLORS.activeFlat : COLORS.surfaceMuted;
 }
 
 function getRangeAccent() {
   return isFlatUi() ? '#777777' : COLORS.ink;
 }
 
-function setRootTheme() {
-  const root = document.getElementById('stump-engine-root');
-  if (!root) {
-    return;
-  }
-  root.style.setProperty('--bk-surface', COLORS.surface);
-  root.style.setProperty('--bk-panel', getPanelColor());
-  root.style.setProperty('--bk-muted-bg', COLORS.surfaceMuted);
-  root.style.setProperty('--bk-ink', COLORS.ink);
-  root.style.setProperty('--bk-ink-faint', COLORS.inkFaint);
-  root.style.setProperty(
-    '--bk-control-border',
-    isFlatUi() ? 'transparent' : COLORS.line,
-  );
-  root.style.setProperty(
-    '--bk-preview-bg',
-    isFlatUi() ? COLORS.surface : '#fafafa',
-  );
-  root.style.setProperty(
-    '--bk-hex-bg',
-    isFlatUi() ? COLORS.surface : '#f6f6f6',
-  );
-  root.style.setProperty('--bk-range-accent', getRangeAccent());
+function getPreviewColor() {
+  return isFlatUi() ? COLORS.surface : '#fafafa';
+}
+
+function getHexColor() {
+  return isFlatUi() ? COLORS.surface : '#f6f6f6';
 }
 
 const encoder = new TextEncoder();
@@ -420,343 +422,6 @@ function createHexDump(bytes, limit = 256) {
   return lines.join('\n') || '空内容';
 }
 
-function readValue(value) {
-  return typeof value === 'function' ? value() : value;
-}
-
-class TextAreaControl {
-  constructor(options = {}) {
-    this.element = null;
-    this.box = new Native({
-      tagName: 'textarea',
-      ariaLabel: options.ariaLabel ?? options.placeholder ?? '文本输入',
-      x: options.x ?? 0,
-      y: options.y ?? 0,
-      w: options.w ?? 220,
-      h: options.h ?? 120,
-      zIndex: options.zIndex ?? 6,
-      onMount: (element) => {
-        this.element = element;
-        element.spellcheck = false;
-        element.autocomplete = 'off';
-        element.readOnly = Boolean(options.readOnly);
-        element.value = options.value ?? '';
-        element.placeholder = options.placeholder ?? '';
-        element.style.boxSizing = 'border-box';
-        element.style.resize = 'none';
-        element.style.border = '0';
-        element.style.outline = '0';
-        element.style.padding = options.padding ?? '16px';
-        element.style.background =
-          options.background ?? 'var(--bk-surface)';
-        element.style.color = options.color ?? 'var(--bk-ink)';
-        element.style.fontFamily = options.fontFamily ?? FONT_MONO;
-        element.style.fontSize = `${options.fontSize ?? 13}px`;
-        element.style.lineHeight = String(options.lineHeight ?? 1.75);
-        element.style.tabSize = '2';
-        element.style.overflowY = 'auto';
-        element.style.borderRadius = '0';
-
-        const handleFocus = () => {
-          element.style.outline = '2px solid var(--bk-ink)';
-          element.style.outlineOffset = '-2px';
-        };
-        const handleBlur = () => {
-          element.style.outline = '0';
-        };
-        const handleInput = () => options.onInput?.(element.value);
-        const handleKeyDown = (event) => options.onKeyDown?.(event, element);
-        const handleDragEnter = (event) => {
-          event.preventDefault();
-          element.style.outline = '2px solid var(--bk-ink)';
-          element.style.outlineOffset = '-2px';
-        };
-        const handleDragLeave = () => {
-          if (document.activeElement !== element) {
-            element.style.outline = '0';
-          }
-        };
-        const handleDrop = (event) => {
-          event.preventDefault();
-          handleDragLeave();
-          const [file] = event.dataTransfer?.files ?? [];
-          options.onDropFile?.(file);
-        };
-
-        element.addEventListener('focus', handleFocus);
-        element.addEventListener('blur', handleBlur);
-        element.addEventListener('input', handleInput);
-        element.addEventListener('keydown', handleKeyDown);
-        element.addEventListener('dragenter', handleDragEnter);
-        element.addEventListener('dragover', handleDragEnter);
-        element.addEventListener('dragleave', handleDragLeave);
-        element.addEventListener('drop', handleDrop);
-        return () => {
-          element.removeEventListener('focus', handleFocus);
-          element.removeEventListener('blur', handleBlur);
-          element.removeEventListener('input', handleInput);
-          element.removeEventListener('keydown', handleKeyDown);
-          element.removeEventListener('dragenter', handleDragEnter);
-          element.removeEventListener('dragover', handleDragEnter);
-          element.removeEventListener('dragleave', handleDragLeave);
-          element.removeEventListener('drop', handleDrop);
-        };
-      },
-    });
-  }
-
-  setValue(value) {
-    if (this.element) {
-      this.element.value = value;
-    }
-  }
-
-  focus() {
-    this.element?.focus();
-  }
-
-  setTextStyle({ fontFamily, fontSize, lineHeight }) {
-    if (!this.element) {
-      return;
-    }
-    this.element.style.fontFamily = fontFamily;
-    this.element.style.fontSize = `${fontSize}px`;
-    this.element.style.lineHeight = String(lineHeight);
-  }
-
-  setPlaceholder(value) {
-    if (this.element) {
-      this.element.placeholder = value;
-    }
-  }
-}
-
-class SelectControl {
-  constructor(options = {}) {
-    this.element = null;
-    this.box = new Native({
-      tagName: 'select',
-      ariaLabel: options.ariaLabel ?? '选择',
-      x: options.x ?? 0,
-      y: options.y ?? 0,
-      w: options.w ?? 70,
-      h: options.h ?? 30,
-      zIndex: options.zIndex ?? 8,
-      onMount: (element) => {
-        this.element = element;
-        for (const option of options.options ?? []) {
-          const node = document.createElement('option');
-          node.value = option.value;
-          node.textContent = option.label;
-          element.appendChild(node);
-        }
-        element.value = options.value ?? '';
-        element.style.boxSizing = 'border-box';
-        element.style.padding = '3px 5px';
-        element.style.border =
-          '1px solid var(--bk-control-border)';
-        element.style.borderRadius = '0';
-        element.style.background = 'var(--bk-surface)';
-        element.style.color = 'var(--bk-ink)';
-        element.style.fontFamily = FONT_SANS;
-        element.style.fontSize = '11px';
-        const handleChange = () => options.onChange?.(element.value);
-        element.addEventListener('change', handleChange);
-        return () => element.removeEventListener('change', handleChange);
-      },
-    });
-  }
-}
-
-class RangeControl {
-  constructor(options = {}) {
-    this.element = null;
-    this.box = new Native({
-      tagName: 'input',
-      ariaLabel: options.ariaLabel ?? '滑块',
-      x: options.x ?? 0,
-      y: options.y ?? 0,
-      w: options.w ?? 76,
-      h: options.h ?? 18,
-      zIndex: options.zIndex ?? 8,
-      onMount: (element) => {
-        this.element = element;
-        element.type = 'range';
-        element.min = String(options.min ?? 0);
-        element.max = String(options.max ?? 100);
-        element.step = String(options.step ?? 1);
-        element.value = String(options.value ?? 0);
-        element.style.margin = '0';
-        element.style.padding = '0';
-        element.style.border = '0';
-        element.style.background = 'transparent';
-        element.style.accentColor = 'var(--bk-range-accent)';
-        const handleInput = () => options.onInput?.(element.value);
-        const handleChange = () => options.onChange?.(element.value);
-        element.addEventListener('input', handleInput);
-        element.addEventListener('change', handleChange);
-        return () => {
-          element.removeEventListener('input', handleInput);
-          element.removeEventListener('change', handleChange);
-        };
-      },
-    });
-  }
-
-  setValue(value) {
-    if (this.element) {
-      this.element.value = String(value);
-    }
-  }
-}
-
-class NumberControl {
-  constructor(options = {}) {
-    this.element = null;
-    this.box = new Native({
-      tagName: 'input',
-      ariaLabel: options.ariaLabel ?? '数值',
-      x: options.x ?? 0,
-      y: options.y ?? 0,
-      w: options.w ?? 54,
-      h: options.h ?? 30,
-      zIndex: options.zIndex ?? 8,
-      onMount: (element) => {
-        this.element = element;
-        element.type = 'number';
-        element.min = String(options.min ?? '');
-        element.max = String(options.max ?? '');
-        element.step = String(options.step ?? 1);
-        element.value = String(options.value ?? '');
-        element.inputMode = 'decimal';
-        element.style.boxSizing = 'border-box';
-        element.style.padding = '4px 6px';
-        element.style.border =
-          '1px solid var(--bk-control-border)';
-        element.style.borderRadius = '0';
-        element.style.background = 'var(--bk-surface)';
-        element.style.color = 'var(--bk-ink)';
-        element.style.fontFamily = FONT_SANS;
-        element.style.fontSize = '11px';
-        const handleInput = () => options.onInput?.(element.value);
-        const handleChange = () => options.onChange?.(element.value);
-        element.addEventListener('input', handleInput);
-        element.addEventListener('change', handleChange);
-        return () => {
-          element.removeEventListener('input', handleInput);
-          element.removeEventListener('change', handleChange);
-        };
-      },
-    });
-  }
-
-  setValue(value) {
-    if (this.element) {
-      this.element.value = String(value);
-    }
-  }
-}
-
-class CheckboxControl {
-  constructor(options = {}) {
-    this.element = null;
-    this.box = new Native({
-      tagName: 'input',
-      ariaLabel: options.ariaLabel ?? '选项',
-      x: options.x ?? 0,
-      y: options.y ?? 0,
-      w: 15,
-      h: 15,
-      zIndex: options.zIndex ?? 8,
-      onMount: (element) => {
-        this.element = element;
-        element.type = 'checkbox';
-        element.checked = Boolean(options.checked);
-        element.style.margin = '0';
-        element.style.accentColor = 'var(--bk-range-accent)';
-        const handleChange = () =>
-          options.onChange?.(element.checked);
-        element.addEventListener('change', handleChange);
-        return () => element.removeEventListener('change', handleChange);
-      },
-    });
-  }
-
-  toggle() {
-    if (!this.element) {
-      return;
-    }
-    this.element.click();
-  }
-}
-
-class FileControl {
-  constructor(options = {}) {
-    this.element = null;
-    this.box = new Native({
-      tagName: 'input',
-      ariaLabel: '选择文件',
-      x: 0,
-      y: 0,
-      w: 0,
-      h: 0,
-      visible: false,
-      onMount: (element) => {
-        this.element = element;
-        element.type = 'file';
-        element.accept = options.accept ?? '';
-        const handleChange = () => {
-          options.onChange?.(element.files?.[0]);
-          element.value = '';
-        };
-        element.addEventListener('change', handleChange);
-        return () => element.removeEventListener('change', handleChange);
-      },
-    });
-  }
-
-  open() {
-    this.element?.click();
-  }
-}
-
-class ContentControl {
-  constructor(options = {}) {
-    this.element = null;
-    this.box = new Native({
-      tagName: options.tagName ?? 'div',
-      x: options.x ?? 0,
-      y: options.y ?? 0,
-      w: options.w ?? 200,
-      h: options.h ?? 200,
-      zIndex: options.zIndex ?? 6,
-      onMount: (element) => {
-        this.element = element;
-        element.style.boxSizing = 'border-box';
-        element.style.overflow = 'auto';
-        element.style.padding = options.padding ?? '16px';
-        element.style.background =
-          options.background ?? 'var(--bk-preview-bg)';
-        element.style.color = options.color ?? 'var(--bk-ink)';
-        element.style.fontFamily = options.fontFamily ?? FONT_MONO;
-        element.style.fontSize = `${options.fontSize ?? 10}px`;
-        element.style.lineHeight = String(options.lineHeight ?? 1.75);
-        element.style.whiteSpace = options.whiteSpace ?? 'pre';
-      },
-    });
-  }
-
-  replaceChildren(...children) {
-    this.element?.replaceChildren(...children);
-  }
-
-  setText(value) {
-    if (this.element) {
-      this.element.textContent = value;
-    }
-  }
-}
-
 function isCompactViewport() {
   return viewport.w() <= 900;
 }
@@ -785,172 +450,129 @@ function getScrollY() {
   return viewport.scrollY();
 }
 
+function getDocumentHeaderTop() {
+  return getShellTop() - getScrollY();
+}
+
 function getStickyHeaderY() {
-  return Math.max(0, getShellTop() - getScrollY());
+  return Math.max(0, getDocumentHeaderTop());
 }
 
-function getToolbarHeight() {
-  if (isPhoneViewport()) {
-    return stateApp.textMode() === 'encode' ? 69 : 48;
-  }
-  return 46;
+function getContentTop() {
+  return getDocumentHeaderTop() + boxHeader.h() - 1;
 }
 
-function getInputPaneTitleHeight() {
-  return 56;
+function createSurface(options = {}) {
+  return new Box({
+    background: getPanelColor,
+    borderColor: getBorderColor,
+    borderWidth: 1,
+    pointerEvents: 'none',
+    ...options,
+  });
 }
 
-function getOutputPaneTitleHeight() {
-  return isPhoneViewport() ? 173 : 56;
-}
-
-function getTextHeaderHeight() {
-  return (
-    58
-    + getToolbarHeight()
-    + 10
-    + (isCompactViewport()
-      ? getInputPaneTitleHeight() + getOutputPaneTitleHeight()
-      : getOutputPaneTitleHeight())
-  );
-}
-
-function getInspectHeaderHeight() {
-  return isPhoneViewport() ? 96 : 54;
-}
-
-function getHeaderHeight() {
-  return stateApp.tab() === 'text'
-    ? getTextHeaderHeight()
-    : 58 + getInspectHeaderHeight();
-}
-
-function getTextContentTop() {
-  return getShellTop() + getTextHeaderHeight() - getScrollY();
-}
-
-function getInspectContentTop() {
-  return (
-    getShellTop()
-    + 58
-    + getInspectHeaderHeight()
-    - getScrollY()
-  );
-}
-
-function getStyleButtonPalette(variant) {
-  if (variant === 'primary') {
-    return () => {
-      const background = isFlatUi() ? COLORS.surface : COLORS.ink;
+function getButtonPalette(variant = 'secondary') {
+  return () => {
+    if (variant === 'primary') {
       return {
-        background,
+        background: isFlatUi() ? COLORS.surface : COLORS.ink,
         hover: isFlatUi() ? COLORS.surfaceMuted : COLORS.inkStrong,
         pressed: isFlatUi() ? COLORS.activeFlat : '#222222',
         disabled: isFlatUi() ? '#eeeeee' : '#555555',
         color: isFlatUi() ? COLORS.ink : COLORS.surface,
         border: 'transparent',
       };
-    };
-  }
-  if (variant === 'ghost') {
-    return () => ({
-      background: 'transparent',
+    }
+    if (variant === 'ghost') {
+      return {
+        background: 'transparent',
+        hover: COLORS.surfaceMuted,
+        pressed: COLORS.activeFlat,
+        color: COLORS.inkSoft,
+        border: 'transparent',
+      };
+    }
+    return {
+      background: COLORS.surface,
       hover: COLORS.surfaceMuted,
       pressed: COLORS.activeFlat,
-      color: COLORS.inkSoft,
-      border: 'transparent',
-    });
-  }
-  return () => ({
-    background: COLORS.surface,
-    hover: COLORS.surfaceMuted,
-    pressed: COLORS.activeFlat,
-    color: COLORS.ink,
-    border: getStrongBorderColor(),
-  });
+      color: COLORS.ink,
+      border: getStrongBorderColor(),
+    };
+  };
 }
 
-function setToolbarButtonStyle(button, variant = 'secondary') {
-  setButtonStyle(button, new StyleButton({
+function createButtonStyle(variant = 'secondary', small = false) {
+  const palette = getButtonPalette(variant);
+  return new StyleButton({
     box: {
-      h: 38,
+      h: small ? 34 : 38,
       minWidth: 0,
-      paddingX: 14,
+      paddingX: small ? 9 : 14,
       borderWidth: 1,
       borderColor: getStrongBorderColor,
-      palette: getStyleButtonPalette(variant),
-      color: () => getStyleButtonPalette(variant)().color,
+      palette,
+      color: () => palette().color,
       shadow: 'none',
       focusColor: COLORS.ink,
     },
     label: {
       fontFamily: FONT_SANS,
-      fontSize: 12,
+      fontSize: small ? 11 : 12,
       fontWeight: 650,
       lineHeight: 1.2,
     },
-  }));
-  return button;
+  });
 }
+
+const styleButtons = {
+  secondary: createButtonStyle(),
+  primary: createButtonStyle('primary'),
+  ghost: createButtonStyle('ghost'),
+  small: createButtonStyle('secondary', true),
+};
 
 function createToolbarButton(text, options = {}) {
   const button = new Button(text, {
     ariaLabel: options.ariaLabel ?? text,
+    zIndex: options.zIndex ?? (options.small ? 48 : 52),
   });
-  setToolbarButtonStyle(button, options.variant ?? 'secondary');
+  setButtonStyle(
+    button,
+    options.small
+      ? styleButtons.small
+      : styleButtons[options.variant ?? 'secondary'],
+  );
   if (options.onClick) {
     button.box.onClick = options.onClick;
   }
   return button;
 }
 
-const styleToolbarButtonSmall = new StyleButton({
-  box: {
-    h: 34,
-    minWidth: 0,
-    paddingX: 9,
-    borderWidth: 1,
-    borderColor: getStrongBorderColor,
-    palette: getStyleButtonPalette('secondary'),
-    color: () => getStyleButtonPalette('secondary')().color,
-    shadow: 'none',
-    focusColor: COLORS.ink,
-  },
-  label: {
-    fontFamily: FONT_SANS,
-    fontSize: 11,
-    fontWeight: 650,
-    lineHeight: 1.2,
-  },
-});
-
 function createToolbarButtonSmall(text, ariaLabel, onClick) {
-  const button = new Button(text, { ariaLabel });
-  setButtonStyle(button, styleToolbarButtonSmall);
-  button.box.onClick = onClick;
-  return button;
+  return createToolbarButton(text, { ariaLabel, onClick, small: true });
 }
 
-function createTabButton(text, isActive, onClick, width) {
+function createTabButton(text, isActive, onClick, options = {}) {
   const button = new Button(text, {
     minWidth: 0,
-    h: 34,
+    h: 36,
     paddingX: 8,
-    borderWidth: 0,
+    borderWidth: 1,
     shadow: 'none',
     focusColor: COLORS.ink,
-    w: width,
+    w: options.width,
+    zIndex: 52,
     palette: () => ({
-      background: isActive()
-        ? getActiveColor()
-        : 'transparent',
+      background: isActive() ? getActiveColor() : 'transparent',
       hover: COLORS.surfaceMuted,
       pressed: COLORS.activeFlat,
       color: isActive() ? COLORS.ink : COLORS.inkSoft,
-      border: 'transparent',
+      border: getBorderColor(),
     }),
     color: () => (isActive() ? COLORS.ink : COLORS.inkSoft),
-    fontSize: isPhoneViewport() ? 12 : 13,
+    fontSize: options.fontSize ?? (() => (isPhoneViewport() ? 12 : 13)),
     fontWeight: 600,
     lineHeight: 1.2,
   });
@@ -968,15 +590,12 @@ const boxCanvas = new Box({
   zIndex: 0,
 });
 
-const boxHeader = new Box({
+const boxHeader = createSurface({
   x: getPageX,
   y: getStickyHeaderY,
   w: getPageWidth,
-  h: getHeaderHeight,
-  background: getPanelColor,
-  borderColor: getBorderColor,
-  borderWidth: 1,
-  pointerEvents: 'none',
+  // Cover the following panel's top border so the shared edge stays one pixel.
+  h: () => getHeaderHeight() + 1,
   zIndex: 40,
 });
 
@@ -984,156 +603,72 @@ function getModeTabWidth() {
   return isPhoneViewport() ? 80 : 112;
 }
 
-const boxModeTabs = new Box({
-  x: () => boxHeader.x() + (isPhoneViewport() ? 15 : 16),
-  y: () => boxHeader.y() + 12,
-  w: () => getModeTabWidth() * 2 + 2,
-  h: 36,
-  background: getControlSurface,
-  borderColor: getBorderColor,
-  borderWidth: 1,
-  zIndex: 50,
-});
-
 const buttonTabText = createTabButton(
   '文本转换',
   () => stateApp.tab() === 'text',
   () => setTab('text'),
-  getModeTabWidth,
+  { width: getModeTabWidth },
 );
-buttonTabText.box.setStyle(new Style({
-  x: () => boxModeTabs.x() + 1,
-  y: () => boxModeTabs.y() + 1,
-  zIndex: 52,
-}));
-
 const buttonTabInspect = createTabButton(
   '内容解析',
   () => stateApp.tab() === 'inspect',
   () => setTab('inspect'),
-  getModeTabWidth,
+  { width: getModeTabWidth },
 );
-buttonTabInspect.box.setStyle(new Style({
-  x: () => buttonTabText.box.x() + getModeTabWidth() + 1,
-  y: () => boxModeTabs.y() + 1,
-  zIndex: 52,
-}));
-
-function getStyleSwitchWidth() {
-  return isPhoneViewport() ? 86 : 110;
-}
+buttonTabText.box
+.insideLeft(boxHeader, () => (isPhoneViewport() ? 15 : 16))
+.insideTop(boxHeader, 12);
+buttonTabInspect.box.rightOf(buttonTabText.box, -1)
+.insideTop(buttonTabText.box, 0);
 
 function getStyleSwitchButtonWidth() {
-  return (getStyleSwitchWidth() - 2) / 2;
+  return isPhoneViewport() ? 42 : 54;
 }
-
-const boxStyleSwitch = new Box({
-  x: () =>
-    boxHeader.x() + boxHeader.w() - 16 - getStyleSwitchWidth(),
-  y: () => boxHeader.y() + 12,
-  w: getStyleSwitchWidth,
-  h: 36,
-  background: getControlSurface,
-  borderColor: getBorderColor,
-  borderWidth: 1,
-  zIndex: 50,
-});
 
 const buttonStyleStandard = createTabButton(
   '标准',
   () => stateApp.uiStyle() === 'standard',
   () => setUiStyle('standard'),
-  getStyleSwitchButtonWidth,
+  { width: getStyleSwitchButtonWidth, fontSize: 12 },
 );
-buttonStyleStandard.label.fontSize = 12;
-buttonStyleStandard.box.setStyle(new Style({
-  x: () => boxStyleSwitch.x() + 1,
-  y: () => boxStyleSwitch.y() + 1,
-  zIndex: 52,
-}));
-
 const buttonStyleFlat = createTabButton(
   '平面',
   () => stateApp.uiStyle() === 'flat',
   () => setUiStyle('flat'),
-  getStyleSwitchButtonWidth,
+  { width: getStyleSwitchButtonWidth, fontSize: 12 },
 );
-buttonStyleFlat.label.fontSize = 12;
-buttonStyleFlat.box.setStyle(new Style({
-  x: () =>
-    buttonStyleStandard.box.x() + getStyleSwitchButtonWidth() + 1,
-  y: () => boxStyleSwitch.y() + 1,
-  zIndex: 52,
-}));
-
-const listHeaderText = [];
-const listEncodeOptions = [];
-
-const boxDirectionTabs = new Box({
-  x: () => boxHeader.x() + (isPhoneViewport() ? 15 : 16),
-  y: () => boxHeader.y() + 58 + 5,
-  w: () => (isPhoneViewport() ? 101 : 128) * 2 + 2,
-  h: 36,
-  background: getControlSurface,
-  borderColor: getBorderColor,
-  borderWidth: 1,
-  zIndex: 50,
-});
-listHeaderText.push(boxDirectionTabs);
+buttonStyleFlat.box.insideRight(boxHeader, 16)
+.insideTop(boxHeader, 12);
+buttonStyleStandard.box.leftOf(buttonStyleFlat.box, -1)
+.insideTop(buttonStyleFlat.box, 0);
 
 const buttonModeDecode = createTabButton(
   'Base64 → 文本',
   () => stateApp.textMode() === 'decode',
   () => setTextMode('decode'),
-  () => (isPhoneViewport() ? 101 : 128),
+  { width: () => (isPhoneViewport() ? 101 : 128) },
 );
-buttonModeDecode.box.setStyle(new Style({
-  x: () => boxDirectionTabs.x() + 1,
-  y: () => boxDirectionTabs.y() + 1,
-  zIndex: 52,
-}));
-listHeaderText.push(buttonModeDecode.box);
-
 const buttonModeEncode = createTabButton(
   '文本 → Base64',
   () => stateApp.textMode() === 'encode',
   () => setTextMode('encode'),
-  () => (isPhoneViewport() ? 101 : 128),
+  { width: () => (isPhoneViewport() ? 101 : 128) },
 );
-buttonModeEncode.box.setStyle(new Style({
-  x: () =>
-    buttonModeDecode.box.x()
-    + (isPhoneViewport() ? 101 : 128)
-    + 1,
-  y: () => boxDirectionTabs.y() + 1,
-  zIndex: 52,
-}));
-listHeaderText.push(buttonModeEncode.box);
+buttonModeDecode.box
+.insideLeft(boxHeader, () => (isPhoneViewport() ? 15 : 16))
+.below(buttonTabText.box, 15);
+buttonModeEncode.box.rightOf(buttonModeDecode.box, -1)
+.insideTop(buttonModeDecode.box, 0);
 
-const checkboxUrlSafe = new CheckboxControl({
-  x: () =>
-    isPhoneViewport()
-      ? boxDirectionTabs.x()
-      : rightOf(boxDirectionTabs, 12),
-  y: () =>
-    boxHeader.y()
-    + 58
-    + (isPhoneViewport() ? 46 : 15),
+const checkboxUrlSafe = new CheckboxInput({
   ariaLabel: 'URL 安全',
   zIndex: 54,
-  onChange: (checked) => {
-    stateApp.urlSafe = checked;
+  onChange: () => {
+    stateApp.urlSafe = checkboxUrlSafe.getChecked();
     updateTextConversion();
   },
 });
-listEncodeOptions.push(checkboxUrlSafe.box);
-
 const labelUrlSafe = new Label('URL 安全', {
-  x: () => rightOf(checkboxUrlSafe.box, 7),
-  y: () =>
-    boxHeader.y()
-    + 58
-    + (isPhoneViewport() ? 43 : 13),
   fontSize: 12,
   color: COLORS.inkSoft,
   pointerEvents: 'auto',
@@ -1141,24 +676,17 @@ const labelUrlSafe = new Label('URL 安全', {
   zIndex: 55,
 });
 labelUrlSafe.onClick = () => checkboxUrlSafe.toggle();
-listEncodeOptions.push(labelUrlSafe);
 
-const checkboxWrapOutput = new CheckboxControl({
-  x: () => rightOf(labelUrlSafe, 12),
-  y: () => checkboxUrlSafe.box.y(),
+const checkboxWrapOutput = new CheckboxInput({
   checked: true,
   ariaLabel: '自动换行',
   zIndex: 54,
-  onChange: (checked) => {
-    stateApp.wrapOutput = checked;
+  onChange: () => {
+    stateApp.wrapOutput = checkboxWrapOutput.getChecked();
     updateTextConversion();
   },
 });
-listEncodeOptions.push(checkboxWrapOutput.box);
-
 const labelWrapOutput = new Label('自动换行', {
-  x: () => rightOf(checkboxWrapOutput.box, 7),
-  y: () => labelUrlSafe.y(),
   fontSize: 12,
   color: COLORS.inkSoft,
   pointerEvents: 'auto',
@@ -1166,241 +694,151 @@ const labelWrapOutput = new Label('自动换行', {
   zIndex: 55,
 });
 labelWrapOutput.onClick = () => checkboxWrapOutput.toggle();
-listEncodeOptions.push(labelWrapOutput);
 
-const groupEncodeOptions = new Group({ items: listEncodeOptions });
+const stackEncodeOptions = setStackX(
+  [
+    checkboxUrlSafe,
+    labelUrlSafe,
+    checkboxWrapOutput,
+    labelWrapOutput,
+  ],
+  {
+    x: () => rightOf(buttonModeEncode.box, 12),
+    y: () => centerInY(buttonModeDecode.box, stackEncodeOptions),
+    gaps: [7, 12, 7],
+    align: 'center',
+  },
+);
+setStyleWhen(
+  stackEncodeOptions,
+  isPhoneViewport,
+  new Style({
+    x: () => buttonModeDecode.box.x(),
+    y: () => bottomEdge(buttonModeDecode.box, 2),
+  }),
+);
+
+const groupEncodeOptions = new Group({ stack: stackEncodeOptions });
 setVisibleWhen(
   groupEncodeOptions,
   () => stateApp.tab() === 'text' && stateApp.textMode() === 'encode',
 );
 
-function getTextToolbarBottom() {
-  return boxHeader.y() + 58 + getToolbarHeight();
+function getTextTitleTop() {
+  if (isPhoneViewport() && stateApp.textMode() === 'encode') {
+    return bottomEdge(stackEncodeOptions, 19);
+  }
+  return bottomEdge(
+    buttonModeDecode.box,
+    isPhoneViewport() ? 17 : 15,
+  );
 }
-
-function getInputTitleY() {
-  return getTextToolbarBottom() + 10;
-}
-
-function getOutputTitleY() {
-  return isCompactViewport()
-    ? getInputTitleY() + getInputPaneTitleHeight()
-    : getInputTitleY();
-}
-
-function getPaneWidth() {
-  return isCompactViewport()
-    ? boxHeader.w()
-    : (boxHeader.w() - 10) / 2;
-}
-
-function getInputPaneX() {
-  return boxHeader.x();
-}
-
-function getOutputPaneX() {
-  return isCompactViewport()
-    ? boxHeader.x()
-    : getInputPaneX() + getPaneWidth() + 10;
-}
-
-const boxInputTitle = new Box({
-  x: getInputPaneX,
-  y: getInputTitleY,
-  w: getPaneWidth,
-  h: getInputPaneTitleHeight,
-  background: getPanelColor,
-  borderColor: getBorderColor,
-  borderWidth: 1,
-  pointerEvents: 'none',
-  zIndex: 44,
-});
-listHeaderText.push(boxInputTitle);
 
 const labelInputTitle = new Label('输入', {
-  x: () => boxInputTitle.x() + 16,
-  y: () =>
-    boxInputTitle.y()
-    + (isPhoneViewport() ? 11 : 18),
   fontSize: 14,
   fontWeight: 700,
   lineHeight: 1.3,
   zIndex: 46,
 });
-listHeaderText.push(labelInputTitle);
 
 const labelInputMeta = new Label({
   text: () => stateApp.inputMeta(),
-  x: () => rightOf(labelInputTitle, 12),
-  y: () =>
-    boxInputTitle.y()
-    + (isPhoneViewport() ? 13 : 20),
   fontSize: 11,
   color: COLORS.inkFaint,
   whiteSpace: 'nowrap',
   zIndex: 46,
 });
-listHeaderText.push(labelInputMeta);
-
-function getSmallButtonY(titleBox) {
-  return () =>
-    titleBox.y()
-    + (isPhoneViewport()
-      ? 8
-      : centerOffset(titleBox.h(), 34));
-}
 
 const buttonUpload = createToolbarButtonSmall(
   '上传',
   '上传文件',
   () => fileInput.open(),
 );
-buttonUpload.box.setStyle(new Style({
-  x: () =>
-    leftOf(buttonSampleText.box, buttonUpload.box, 6),
-  y: getSmallButtonY(boxInputTitle),
-  zIndex: 48,
-}));
-listHeaderText.push(buttonUpload.box);
-
 const buttonSampleText = createToolbarButtonSmall(
   '示例',
   '载入示例',
   () => loadTextSample(),
 );
-buttonSampleText.box.setStyle(new Style({
-  x: () => leftOf(buttonClearText.box, buttonSampleText.box, 6),
-  y: getSmallButtonY(boxInputTitle),
-  zIndex: 48,
-}));
-listHeaderText.push(buttonSampleText.box);
-
 const buttonClearText = createToolbarButtonSmall(
   '清空',
   '清空文本',
   () => clearTextEditor(),
 );
-buttonClearText.box.setStyle(new Style({
-  x: () =>
-    boxInputTitle.x() + boxInputTitle.w() - 16 - buttonClearText.box.w(),
-  y: getSmallButtonY(boxInputTitle),
-  zIndex: 48,
-}));
-listHeaderText.push(buttonClearText.box);
+const stackInputButtons = setStackX(
+  [buttonUpload.box, buttonSampleText.box, buttonClearText.box],
+  {
+    x: () => insideRight(textInput, stackInputButtons, 16),
+    y: () =>
+      getTextTitleTop() + (isPhoneViewport() ? 8 : 10),
+    gap: 6,
+    align: 'center',
+  },
+);
+labelInputTitle.x = () => textInput.x() + 16;
+labelInputTitle.y = () =>
+  isPhoneViewport()
+    ? getTextTitleTop() + 11
+    : centerInY(stackInputButtons, labelInputTitle);
+labelInputMeta.x = () => rightOf(labelInputTitle, 12);
+labelInputMeta.y = () => centerInY(labelInputTitle, labelInputMeta);
 
-const boxOutputTitle = new Box({
-  x: getOutputPaneX,
-  y: getOutputTitleY,
-  w: getPaneWidth,
-  h: getOutputPaneTitleHeight,
-  background: getPanelColor,
-  borderColor: getBorderColor,
-  borderWidth: 1,
-  pointerEvents: 'none',
-  zIndex: 44,
-});
-listHeaderText.push(boxOutputTitle);
+function getInputTitleBottom() {
+  return bottomEdge(
+    stackInputButtons,
+    isPhoneViewport() ? 14 : 12,
+  );
+}
+
+function getOutputTitleTop() {
+  return isCompactViewport()
+    ? getInputTitleBottom()
+    : getTextTitleTop();
+}
 
 const labelOutputTitle = new Label('输出', {
-  x: () => boxOutputTitle.x() + 16,
-  y: () =>
-    boxOutputTitle.y()
-    + (isPhoneViewport() ? 11 : 18),
   fontSize: 14,
   fontWeight: 700,
   lineHeight: 1.3,
   zIndex: 46,
 });
-listHeaderText.push(labelOutputTitle);
 
 const labelOutputMeta = new Label({
   text: () => stateApp.outputMeta(),
-  x: () => rightOf(labelOutputTitle, 12),
-  y: () =>
-    boxOutputTitle.y()
-    + (isPhoneViewport() ? 13 : 20),
   fontSize: 11,
   color: COLORS.inkFaint,
   whiteSpace: 'nowrap',
   zIndex: 46,
 });
-listHeaderText.push(labelOutputMeta);
-
-const getControlRowY = () =>
-  boxOutputTitle.y()
-  + (isPhoneViewport() ? 43 : 12);
-const getSelectWidth = () => 96;
-const getRangeWidth = () => (isPhoneViewport() ? 72 : 80);
-const getNumberWidth = () => 54;
-const getControlGap = () => 5;
-const getControlGroupGap = () => 12;
 
 const labelOutputFont = new Label('字体', {
-  x: () =>
-    isPhoneViewport()
-      ? boxOutputTitle.x() + 16
-      : leftOf(selectOutputFont.box, labelOutputFont, getControlGap()),
-  y: () => getControlRowY() + 8,
   fontSize: 11,
   color: COLORS.inkSoft,
   zIndex: 47,
 });
-listHeaderText.push(labelOutputFont);
-
-const selectOutputFont = new SelectControl({
-  x: () =>
-    isPhoneViewport()
-      ? rightOf(labelOutputFont, getControlGap())
-      : leftOf(
-          labelOutputFontSize,
-          selectOutputFont.box,
-          getControlGroupGap(),
-        ),
-  y: getControlRowY,
-  w: getSelectWidth,
+const selectOutputFont = new SelectBox({
+  w: 96,
   h: 30,
   ariaLabel: '输出字体',
+  fontSize: 11,
   zIndex: 48,
   options: [
     { value: 'default', label: '默认字体' },
     { value: 'songti', label: '宋体' },
   ],
   value: 'default',
-  onChange: (value) => {
-    stateApp.outputFontFamily = value;
-    applyTextOutputStyle();
+  border: () => `1px solid ${getBorderColor()}`,
+  onChange: () => {
+    stateApp.outputFontFamily = selectOutputFont.getValue();
   },
 });
-listHeaderText.push(selectOutputFont.box);
 
 const labelOutputFontSize = new Label('字号', {
-  x: () =>
-    isPhoneViewport()
-      ? rightOf(selectOutputFont.box, getControlGroupGap())
-      : leftOf(
-          rangeOutputFontSize.box,
-          labelOutputFontSize,
-          getControlGap(),
-        ),
-  y: () => getControlRowY() + 8,
   fontSize: 11,
   color: COLORS.inkSoft,
   zIndex: 47,
 });
-listHeaderText.push(labelOutputFontSize);
-
-const rangeOutputFontSize = new RangeControl({
-  x: () =>
-    isPhoneViewport()
-      ? rightOf(labelOutputFontSize, getControlGap())
-      : leftOf(
-          labelOutputFontSizeValue,
-          rangeOutputFontSize.box,
-          getControlGap(),
-        ),
-  y: () =>
-    getControlRowY() + (30 - 18) / 2,
-  w: getRangeWidth,
+const rangeOutputFontSize = new RangeInput({
+  w: () => (isPhoneViewport() ? 72 : 80),
   h: 18,
   ariaLabel: '输出字号',
   zIndex: 48,
@@ -1408,92 +846,143 @@ const rangeOutputFontSize = new RangeControl({
   max: 32,
   step: 1,
   value: 13,
-  onInput: (value) => setOutputFontSize(value),
+  accentColor: getRangeAccent,
+  onInput: () => setOutputFontSize(rangeOutputFontSize.getValue()),
 });
-listHeaderText.push(rangeOutputFontSize.box);
 
 const labelOutputFontSizeValue = new Label({
   text: () => `${stateApp.outputFontSize()}px`,
-  x: () =>
-    isPhoneViewport()
-      ? rightOf(rangeOutputFontSize.box, getControlGap())
-      : leftOf(
-          labelOutputLineHeight,
-          labelOutputFontSizeValue,
-          getControlGroupGap(),
-        ),
-  y: () => getControlRowY() + 8,
+  w: 30,
   fontSize: 11,
   color: COLORS.ink,
   whiteSpace: 'nowrap',
   zIndex: 47,
 });
-labelOutputFontSizeValue.w = 30;
-listHeaderText.push(labelOutputFontSizeValue);
 
 const labelOutputLineHeight = new Label('行距', {
-  x: () =>
-    isPhoneViewport()
-      ? boxOutputTitle.x() + 16
-      : leftOf(
-          numberOutputLineHeight.box,
-          labelOutputLineHeight,
-          getControlGap(),
-        ),
-  y: () =>
-    getControlRowY() + (isPhoneViewport() ? 42 : 0) + 8,
   fontSize: 11,
   color: COLORS.inkSoft,
   zIndex: 47,
 });
-listHeaderText.push(labelOutputLineHeight);
-
-const numberOutputLineHeight = new NumberControl({
-  x: () =>
-    isPhoneViewport()
-      ? rightOf(labelOutputLineHeight, getControlGap())
-      : leftOf(
-          buttonCopyOutput.box,
-          numberOutputLineHeight.box,
-          getControlGroupGap(),
-        ),
-  y: () =>
-    getControlRowY() + (isPhoneViewport() ? 42 : 0),
-  w: getNumberWidth,
+const numberOutputLineHeight = new NumberInput({
+  w: 54,
   h: 30,
   ariaLabel: '输出行距',
+  fontSize: 11,
   zIndex: 48,
   min: 1,
   max: 3,
   step: 0.05,
   value: 1.75,
-  onInput: (value) => setOutputLineHeight(value),
-  onChange: (value) => commitOutputLineHeight(value),
+  border: () => `1px solid ${getBorderColor()}`,
+  onInput: () => setOutputLineHeight(numberOutputLineHeight.getValue()),
+  onChange: () => {
+    commitOutputLineHeight(numberOutputLineHeight.getValue());
+  },
 });
-listHeaderText.push(numberOutputLineHeight.box);
 
 const buttonCopyOutput = createToolbarButtonSmall(
   '复制',
   '复制结果',
   () => {
-    copyText(textOutput.element?.value ?? '', '结果已复制');
+    copyText(textOutput.getValue(), '结果已复制');
   },
 );
-buttonCopyOutput.box.setStyle(new Style({
-  x: () =>
-    boxOutputTitle.x()
-    + boxOutputTitle.w()
-    - 16
-    - buttonCopyOutput.box.w(),
-  y: () =>
-    isPhoneViewport()
-      ? getControlRowY() + 84
-      : getSmallButtonY(boxOutputTitle)(),
-  zIndex: 48,
-}));
-listHeaderText.push(buttonCopyOutput.box);
 
-const groupHeaderText = new Group({ items: listHeaderText });
+const stackOutputFont = setStackX(
+  [labelOutputFont, selectOutputFont],
+  {
+    gap: 5,
+    align: 'center',
+  },
+);
+const stackOutputFontSize = setStackX(
+  [
+    labelOutputFontSize,
+    rangeOutputFontSize,
+    labelOutputFontSizeValue,
+  ],
+  {
+    gap: 5,
+    align: 'center',
+  },
+);
+const stackOutputLineHeight = setStackX(
+  [labelOutputLineHeight, numberOutputLineHeight],
+  {
+    gap: 5,
+    align: 'center',
+  },
+);
+
+const stackOutputControls = setStackX(
+  [
+    stackOutputFont,
+    stackOutputFontSize,
+    stackOutputLineHeight,
+    buttonCopyOutput.box,
+  ],
+  {
+    x: () => insideRight(textOutput, stackOutputControls, 16),
+    y: () => getOutputTitleTop() + 10,
+    gap: 12,
+    align: 'center',
+  },
+);
+labelOutputTitle.x = () => textOutput.x() + 16;
+labelOutputTitle.centerInY(stackOutputControls);
+labelOutputMeta.x = () => rightOf(labelOutputTitle, 12);
+labelOutputMeta.y = () => centerInY(labelOutputTitle, labelOutputMeta);
+
+setStyleWhen(
+  labelOutputTitle,
+  isPhoneViewport,
+  new Style({
+    y: () => getOutputTitleTop() + 11,
+  }),
+);
+setStyleWhen(
+  stackOutputFont,
+  isPhoneViewport,
+  new Style({
+    x: () => textOutput.x() + 16,
+    y: () => below(labelOutputTitle, 14),
+  }),
+);
+setStyleWhen(
+  stackOutputFontSize,
+  isPhoneViewport,
+  new Style({
+    x: () => rightOf(stackOutputFont, 12),
+    y: () => stackOutputFont.y(),
+  }),
+);
+setStyleWhen(
+  stackOutputLineHeight,
+  isPhoneViewport,
+  new Style({
+    x: () => textOutput.x() + 16,
+    y: () => below(stackOutputFontSize, 12),
+  }),
+);
+setStyleWhen(
+  buttonCopyOutput.box,
+  isPhoneViewport,
+  new Style({
+    x: () => insideRight(textOutput, buttonCopyOutput.box, 16),
+    y: () => centerInY(stackOutputLineHeight, buttonCopyOutput.box),
+  }),
+);
+
+const groupHeaderText = new Group({
+  directionTabs: [
+    buttonModeDecode.box,
+    buttonModeEncode.box,
+  ],
+  encodeOptions: groupEncodeOptions,
+  inputTitle: [labelInputTitle, labelInputMeta, stackInputButtons],
+  outputTitle: [labelOutputTitle, labelOutputMeta, stackOutputControls],
+});
 setVisibleWhen(groupHeaderText, () => stateApp.tab() === 'text');
 
 const buttonAnalyze = createToolbarButton('开始解析', {
@@ -1519,39 +1008,23 @@ const buttonCopyInspect = createToolbarButton('复制 Base64', {
   },
 });
 
-function getInspectActionY(row = 0) {
-  return boxHeader.y() + 58 + (row === 0 ? 9 : 47);
-}
+buttonAnalyze.box.insideRight(boxHeader, 14)
+.below(buttonTabText.box, 19);
+buttonLoadInspectSample.box.leftOf(buttonAnalyze.box, 8)
+.insideTop(buttonAnalyze.box, 0);
 
-buttonAnalyze.box.setStyle(new Style({
-  x: () =>
-    boxHeader.x() + boxHeader.w() - 14 - buttonAnalyze.box.w(),
-  y: () => getInspectActionY(0),
-  zIndex: 52,
-}));
-buttonLoadInspectSample.box.setStyle(new Style({
-  x: () => leftOf(buttonAnalyze.box, buttonLoadInspectSample.box, 8),
-  y: () => getInspectActionY(0),
-  zIndex: 52,
-}));
-buttonCopyInspect.box.setStyle(new Style({
-  x: () =>
-    isPhoneViewport()
-      ? boxHeader.x() + boxHeader.w() - 14 - buttonCopyInspect.box.w()
-      : leftOf(
-          buttonLoadInspectSample.box,
-          buttonCopyInspect.box,
-          16,
-        ),
-  y: () =>
-    isPhoneViewport() ? getInspectActionY(1) : getInspectActionY(0),
-  zIndex: 52,
-}));
-buttonDownloadInspect.box.setStyle(new Style({
-  x: () => leftOf(buttonCopyInspect.box, buttonDownloadInspect.box, 8),
-  y: () => buttonCopyInspect.box.y(),
-  zIndex: 52,
-}));
+buttonCopyInspect.box.leftOf(buttonLoadInspectSample.box, 16)
+.insideTop(buttonAnalyze.box, 0);
+buttonDownloadInspect.box.leftOf(buttonCopyInspect.box, 8)
+.insideTop(buttonCopyInspect.box, 0);
+setStyleWhen(
+  buttonCopyInspect.box,
+  isPhoneViewport,
+  new Style({
+    x: () => insideRight(boxHeader, buttonCopyInspect.box, 14),
+    y: () => bottomEdge(buttonAnalyze.box, 0),
+  }),
+);
 
 const groupInspectResultActions = new Group({
   download: buttonDownloadInspect.box,
@@ -1563,21 +1036,41 @@ setVisibleWhen(
 );
 
 const groupHeaderInspect = new Group({
-  analyze: buttonAnalyze.box,
-  sample: buttonLoadInspectSample.box,
+  primary: [
+    buttonLoadInspectSample.box,
+    buttonAnalyze.box,
+  ],
   resultActions: groupInspectResultActions,
 });
 setVisibleWhen(groupHeaderInspect, () => stateApp.tab() === 'inspect');
 
-const fileInput = new FileControl({
+function getHeaderHeight() {
+  if (stateApp.tab() === 'text') {
+    return (
+      bottomEdge(buttonCopyOutput.box, isPhoneViewport() ? 14 : 12)
+      - boxHeader.y()
+    );
+  }
+  const bottomButton =
+    isPhoneViewport() && stateApp.inspectReady()
+      ? buttonCopyInspect.box
+      : buttonAnalyze.box;
+  return (
+    bottomEdge(bottomButton, isPhoneViewport() ? 11 : 7)
+    - boxHeader.y()
+  );
+}
+
+const fileInput = new FilePicker({
   accept: 'text/*,.txt,.json,.xml,.csv,.svg,.html,.js,.css,.md',
-  onChange: (file) => loadTextFile(file),
+  onChange: () => {
+    const file = fileInput.getFile();
+    fileInput.clearFiles();
+    loadTextFile(file);
+  },
 });
 
-function getEditorHeight() {
-  if (isCompactViewport()) {
-    return isPhoneViewport() ? 220 : 230;
-  }
+function getWideEditorHeight() {
   return Math.max(
     360,
     Math.min(620, viewport.h() - 230),
@@ -1595,61 +1088,67 @@ function getSplitLeftWidth() {
   return clamp(preferred, minWidth, maxWidth);
 }
 
-const listTextPanel = [];
-
-const boxInputPane = new Box({
-  x: () => boxTextPanel.x() + 1,
-  y: () => boxTextPanel.y() + 1,
-  w: () =>
-    isCompactViewport() ? getPageWidth() - 2 : getSplitLeftWidth(),
-  h: getEditorHeight,
-  background: getControlSurface,
-  pointerEvents: 'none',
-  zIndex: 2,
-});
-listTextPanel.push(boxInputPane);
-
-const boxOutputPane = new Box({
-  x: () =>
-    isCompactViewport()
-      ? boxTextPanel.x() + 1
-      : rightOf(boxRail, 0),
-  y: () =>
-    isCompactViewport()
-      ? boxTextPanel.y() + 1 + getEditorHeight() + 52
-      : boxTextPanel.y() + 1,
-  w: () =>
-    isCompactViewport()
-      ? getPageWidth() - 2
-      : boxTextPanel.w() - 2 - getSplitLeftWidth() - 10,
-  h: getEditorHeight,
-  background: getControlSurface,
-  pointerEvents: 'none',
-  zIndex: 2,
-});
-listTextPanel.push(boxOutputPane);
-
-function getEditorBottom() {
-  return boxTextPanel.y()
-    + 1
-    + (isCompactViewport()
-      ? getEditorHeight() * 2 + 52
-      : getEditorHeight());
+class StatusBar {
+  constructor(options) {
+    const zIndex = options.zIndex ?? 3;
+    this.box = createSurface({
+      x: options.x,
+      y: options.y,
+      w: options.w,
+      h: options.h ?? 38,
+      background: options.background,
+      borderWidth: options.borderWidth ?? 1,
+      zIndex,
+    });
+    this.dot = new Box({
+      w: 7,
+      h: 7,
+      background: COLORS.ink,
+      pointerEvents: 'none',
+      zIndex: zIndex + 1,
+    });
+    this.dot.insideLeft(this.box, 14)
+    .centerInY(this.box);
+    this.label = new Label({
+      text: options.text,
+      fontSize: 12,
+      color: options.color,
+      whiteSpace: options.whiteSpace,
+      zIndex: zIndex + 2,
+    });
+    this.label.rightOf(this.dot, 10)
+    .centerInY(this.box);
+    this.group = new Group(this);
+  }
 }
 
+const textInput = new TextArea({
+  x: () => boxTextPanel.x() + 1,
+  y: () => boxTextPanel.y() + 1,
+  w: getSplitLeftWidth,
+  h: getWideEditorHeight,
+  ariaLabel: '文本转换输入',
+  placeholder: '粘贴 Base64 或 Data URL…',
+  background: COLORS.surface,
+  fontFamily: FONT_MONO,
+  fontSize: 13,
+  lineHeight: 1.75,
+  onInput: () => updateTextConversion(),
+  onKeyDown: (event) => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      textInput.insertText('  ');
+      updateTextConversion();
+    }
+  },
+  onDropFile: (file) => loadTextFile(file),
+});
+
 const boxRail = new Box({
-  x: () =>
-    isCompactViewport()
-      ? boxTextPanel.x() + 1
-      : boxInputPane.x() + getSplitLeftWidth(),
-  y: () =>
-    isCompactViewport()
-      ? boxInputPane.y() + getEditorHeight()
-      : boxTextPanel.y() + 1,
-  w: () =>
-    isCompactViewport() ? getPageWidth() - 2 : 10,
-  h: () =>
-    isCompactViewport() ? 52 : getEditorHeight(),
+  x: () => rightOf(textInput, 0),
+  y: () => textInput.y(),
+  w: 10,
+  h: getWideEditorHeight,
   background: COLORS.surfaceMuted,
   borderColor: getBorderColor,
   borderWidth: 1,
@@ -1660,6 +1159,47 @@ const boxRail = new Box({
   ariaLabel: '调整左右面板宽度',
   zIndex: 4,
 });
+
+const textOutput = new TextArea({
+  x: () =>
+    rightOf(boxRail, 0),
+  y: () => textInput.y(),
+  w: () => rightEdge(boxTextPanel, -1) - textOutput.x(),
+  h: getWideEditorHeight,
+  ariaLabel: '文本转换输出',
+  readOnly: true,
+  background: COLORS.surface,
+  fontFamily: () =>
+    stateApp.outputFontFamily() === 'songti'
+      ? '"SimSun", "宋体", serif'
+      : FONT_SANS,
+  fontSize: () => stateApp.outputFontSize(),
+  lineHeight: () => stateApp.outputLineHeight(),
+  color: COLORS.inkStrong,
+});
+
+setStyleWhen([textInput, textOutput], isCompactViewport, new Style({
+  x: () => boxTextPanel.x() + 1,
+  w: () => boxTextPanel.w() - 2,
+  h: 230,
+}));
+setStyleWhen(boxRail, isCompactViewport, new Style({
+  x: () => textInput.x(),
+  y: () => below(textInput, 0),
+  w: () => textInput.w(),
+  h: 52,
+}));
+setStyleWhen(textOutput, isCompactViewport, new Style({
+  y: () => below(boxRail, 0),
+}));
+setStyleWhen([textInput, textOutput], isPhoneViewport, new Style({
+  h: 220,
+}));
+
+function getEditorBottom() {
+  return bottomEdge(textOutput);
+}
+
 boxRail.onDoubleClick = () => {
   if (!isCompactViewport()) {
     stateApp.splitWidth = 0;
@@ -1687,192 +1227,170 @@ boxRail.onPointerDown = (event) => {
     stateApp.splitWidth = startWidth + moveEvent.clientX - startX;
   };
   const handleUp = () => {
-    window.removeEventListener('pointermove', handleMove);
-    window.removeEventListener('pointerup', handleUp);
-    window.removeEventListener('pointercancel', handleUp);
+    stopMove();
+    stopUp();
+    stopCancel();
   };
-  window.addEventListener('pointermove', handleMove);
-  window.addEventListener('pointerup', handleUp);
-  window.addEventListener('pointercancel', handleUp);
+  const stopMove = listenGlobal('pointermove', handleMove);
+  const stopUp = listenGlobal('pointerup', handleUp);
+  const stopCancel = listenGlobal('pointercancel', handleUp);
   event.preventDefault();
 };
-listTextPanel.push(boxRail);
 
-const textInput = new TextAreaControl({
-  x: () => boxInputPane.x(),
-  y: () => boxInputPane.y(),
-  w: () => boxInputPane.w(),
-  h: () => boxInputPane.h(),
-  ariaLabel: '文本转换输入',
-  placeholder: '粘贴 Base64 或 Data URL…',
-  background: 'var(--bk-surface)',
-  fontFamily: FONT_MONO,
-  onInput: () => updateTextConversion(),
-  onKeyDown: (event, element) => {
-    if (event.key === 'Tab') {
-      event.preventDefault();
-      const start = element.selectionStart;
-      const end = element.selectionEnd;
-      element.setRangeText('  ', start, end, 'end');
-      updateTextConversion();
-    }
-  },
-  onDropFile: (file) => loadTextFile(file),
-});
-listTextPanel.push(textInput.box);
-
-const textOutput = new TextAreaControl({
-  x: () => boxOutputPane.x(),
-  y: () => boxOutputPane.y(),
-  w: () => boxOutputPane.w(),
-  h: () => boxOutputPane.h(),
-  ariaLabel: '文本转换输出',
-  readOnly: true,
-  background: 'var(--bk-surface)',
-  fontFamily: FONT_SANS,
-  color: COLORS.inkStrong,
-});
-listTextPanel.push(textOutput.box);
-
-const boxStatusText = new Box({
+const statusText = new StatusBar({
   x: () => boxTextPanel.x() + 1,
   y: getEditorBottom,
   w: () => boxTextPanel.w() - 2,
-  h: 38,
   background: () =>
     stateApp.statusIsError() ? '#f0f0f0' : COLORS.surfaceMuted,
-  borderColor: getBorderColor,
-  borderWidth: 1,
-  pointerEvents: 'none',
+  text: () => stateApp.status(),
+  color: () =>
+    stateApp.statusIsError() ? COLORS.ink : COLORS.inkFaint,
+  whiteSpace: 'nowrap',
   zIndex: 3,
 });
-listTextPanel.push(boxStatusText);
 
-const boxStatusDotText = new Box({
-  x: () => boxStatusText.x() + 14,
-  y: () => boxStatusText.y() + 15,
-  w: 7,
-  h: 7,
-  background: COLORS.ink,
-  pointerEvents: 'none',
-  zIndex: 4,
-});
-listTextPanel.push(boxStatusDotText);
-
-const labelStatusText = new Label({
-  text: () => stateApp.status(),
-  x: () => boxStatusText.x() + 31,
-  y: () => boxStatusText.y() + 10,
-  fontSize: 12,
-  color: () => (stateApp.statusIsError() ? COLORS.ink : COLORS.inkFaint),
-  whiteSpace: 'nowrap',
-  zIndex: 5,
-});
-listTextPanel.push(labelStatusText);
-
-const boxTextPanel = new Box({
+const boxTextPanel = createSurface({
   x: getPageX,
-  y: getTextContentTop,
+  y: getContentTop,
   w: getPageWidth,
   h: () =>
-    2
-    + (isCompactViewport()
-      ? getEditorHeight() * 2 + 52
-      : getEditorHeight())
-    + (stateApp.status() ? 38 : 0),
-  background: getPanelColor,
-  borderColor: getBorderColor,
-  borderWidth: 1,
-  pointerEvents: 'none',
+    bottomEdge(
+      stateApp.status() ? statusText.box : textOutput,
+      1,
+    ) - boxTextPanel.y(),
   zIndex: 1,
 });
-listTextPanel.unshift(boxTextPanel);
 
-const groupStatusText = new Group({
-  bar: boxStatusText,
-  dot: boxStatusDotText,
-  label: labelStatusText,
-});
-setVisibleWhen(groupStatusText, () => Boolean(stateApp.status()));
+setVisibleWhen(
+  statusText.group,
+  () => Boolean(stateApp.status()),
+);
 
 const groupTextPanel = new Group({
   panel: boxTextPanel,
-  items: listTextPanel.filter((item) => item !== boxTextPanel),
-  statusGroup: groupStatusText,
+  input: textInput,
+  output: textOutput,
+  rail: boxRail,
+  status: statusText.group,
 });
 setVisibleWhen(groupTextPanel, () => stateApp.tab() === 'text');
 
 let currentInspect = null;
 
-function getInspectInputHeight() {
-  return isPhoneViewport() ? 210 : 220;
+function getInspectContentWidth() {
+  return boxInspectPanel.w() - 32;
 }
 
-function getMetricGridHeight() {
-  return isPhoneViewport() ? 117 : 66;
-}
-
-function getMetricCellHeight() {
-  return isPhoneViewport() ? 56 : 64;
-}
-
-function getPreviewStageHeight() {
-  return isPhoneViewport() ? 300 : 360;
-}
-
-function getDetailPaneHeight() {
-  return 50 + getPreviewStageHeight();
-}
-
-function getDetailStackHeight() {
-  return isCompactViewport()
-    ? getDetailPaneHeight() * 2 + 12
-    : getDetailPaneHeight();
-}
-
-function getInspectResultHeight() {
-  return (
-    getMetricGridHeight()
-    + 12
-    + getDetailStackHeight()
-  );
-}
-
-function getInspectPanelHeight() {
-  const inputHeight = getInspectInputHeight();
-  if (stateApp.inspectReady()) {
-    return inputHeight + getInspectResultHeight() + 34;
+class MetricCell {
+  constructor(caption, textValue) {
+    this.box = createSurface({
+      w: () => (getInspectContentWidth() + 3) / 4,
+      h: () => bottomEdge(this.labelValue, 12) - this.box.y(),
+      background: COLORS.surfaceMuted,
+      borderWidth: 1,
+      zIndex: 3,
+    });
+    this.labelCaption = new Label(caption, {
+      fontSize: 10,
+      color: COLORS.inkFaint,
+      zIndex: 4,
+    });
+    this.labelValue = new Label({
+      text: textValue,
+      fontSize: 13,
+      fontWeight: 700,
+      whiteSpace: 'nowrap',
+      zIndex: 4,
+    });
+    this.labelCaption.insideLeft(this.box, 16)
+    .insideTop(this.box, 12);
+    this.labelValue.x = () => this.labelCaption.x();
+    this.labelValue.below(this.labelCaption, 2);
+    this.group = new Group(this);
   }
-  if (stateApp.inspectError()) {
-    return inputHeight + 40;
-  }
-  return inputHeight + 2;
 }
 
-const listInspectPanel = [];
-const listInspectResult = [];
+class DetailPane {
+  constructor(options) {
+    this.box = createSurface({
+      x: options.x,
+      y: options.y,
+      w: options.w,
+      h: options.h,
+      background: COLORS.surface,
+      zIndex: 2,
+    });
+    this.head = createSurface({
+      x: () => this.box.x() + 1,
+      y: () => this.box.y() + 1,
+      w: () => this.box.w() - 2,
+      h: 48,
+      background: COLORS.surfaceMuted,
+      borderWidth: 0,
+      zIndex: 3,
+    });
+    this.labelTitle = new Label(options.title, {
+      fontSize: 14,
+      fontWeight: 700,
+      zIndex: 4,
+    });
+    this.labelTitle.insideLeft(this.head, 13)
+    .centerInY(this.head);
+    this.labelBadge = new Label({
+      text: options.badge.text,
+      fontSize: options.badge.chip ? 9 : 11,
+      fontWeight: options.badge.chip ? 700 : 400,
+      letterSpacing: options.badge.chip ? 0.7 : 0,
+      color: options.badge.chip ? COLORS.inkStrong : COLORS.inkFaint,
+      whiteSpace: options.badge.chip ? 'nowrap' : 'normal',
+      zIndex: options.badge.chip ? 5 : 4,
+    });
+    if (options.badge.chip) {
+      this.boxBadge = createSurface({
+        w: () => this.labelBadge.w() + 14,
+        h: 24,
+        background: COLORS.active,
+        zIndex: 4,
+      });
+      this.boxBadge.insideRight(this.head, 13)
+      .centerInY(this.head);
+      this.labelBadge
+        .insideRight(this.boxBadge, 7)
+        .centerInY(this.boxBadge);
+    } else {
+      this.labelBadge.insideRight(this.head, 13)
+      .centerInY(this.head);
+    }
+    this.content = new Box({
+      x: () => this.box.x() + 1,
+      y: () => bottomEdge(this.head),
+      w: () => this.box.w() - 2,
+      h: () => bottomEdge(this.box, -1) - this.content.y(),
+      background: options.background,
+      pointerEvents: 'none',
+      zIndex: 3,
+    });
+    this.group = new Group(this);
+  }
+}
 
-const boxInspectPanel = new Box({
+const boxInspectPanel = createSurface({
   x: getPageX,
-  y: getInspectContentTop,
+  y: getContentTop,
   w: getPageWidth,
-  h: getInspectPanelHeight,
-  background: getPanelColor,
-  borderColor: getBorderColor,
-  borderWidth: 1,
-  pointerEvents: 'none',
+  h: () => getInspectPanelBottom() - boxInspectPanel.y(),
   zIndex: 1,
 });
-listInspectPanel.push(boxInspectPanel);
 
-const inspectInput = new TextAreaControl({
+const inspectInput = new TextArea({
   x: () => boxInspectPanel.x() + 1,
   y: () => boxInspectPanel.y() + 1,
   w: () => boxInspectPanel.w() - 2,
-  h: getInspectInputHeight,
+  h: 220,
   ariaLabel: '待解析的 Base64 内容',
   placeholder: '粘贴 Base64 或 Data URL…',
-  background: 'var(--bk-muted-bg)',
+  background: COLORS.surfaceMuted,
   fontFamily: FONT_MONO,
   onKeyDown: (event) => {
     if (
@@ -1883,320 +1401,236 @@ const inspectInput = new TextAreaControl({
     }
   },
 });
-listInspectPanel.push(inspectInput.box);
+setStyleWhen(inspectInput, isPhoneViewport, new Style({ h: 210 }));
 
-function getInspectInputBottom() {
-  return boxInspectPanel.y() + 1 + getInspectInputHeight();
-}
+const metricCells = [
+  new MetricCell('检测类型', () => stateApp.inspectType()),
+  new MetricCell('解码大小', () => stateApp.inspectSize()),
+  new MetricCell('Base64 长度', () => stateApp.inspectLength()),
+  new MetricCell('文本编码', () => stateApp.inspectEncoding()),
+];
 
-const boxInspectResult = new Box({
+metricCells[0].box.insideLeft(boxInspectPanel, 16)
+.below(inspectInput, 16);
+metricCells[1].box.rightOf(metricCells[0].box, -1)
+.insideTop(metricCells[0].box);
+metricCells[2].box.rightOf(metricCells[1].box, -1)
+.insideTop(metricCells[0].box);
+metricCells[3].box.rightOf(metricCells[2].box, -1)
+.insideTop(metricCells[0].box);
+
+setStyleWhen(
+  metricCells.map((cell) => cell.box),
+  isPhoneViewport,
+  new Style({
+    w: () => (getInspectContentWidth() + 1) / 2,
+  }),
+);
+setStyleWhen(metricCells[2].box, isPhoneViewport, new Style({
+  x: () => metricCells[0].box.x(),
+  y: () => below(metricCells[0].box, -1),
+}));
+setStyleWhen(metricCells[3].box, isPhoneViewport, new Style({
+  x: () => metricCells[1].box.x(),
+  y: () => metricCells[2].box.y(),
+}));
+
+const detailPreview = new DetailPane({
   x: () => boxInspectPanel.x() + 16,
-  y: () => getInspectInputBottom() + 16,
-  w: () => boxInspectPanel.w() - 32,
-  h: getInspectResultHeight,
-  pointerEvents: 'none',
-  zIndex: 2,
+  y: () => below(metricCells[0].box, 12),
+  w: () => (getInspectContentWidth() - 12) * 0.6,
+  h: 410,
+  title: '内容预览',
+  badge: {
+    text: () => stateApp.inspectMime(),
+    chip: true,
+  },
+  background: getPreviewColor,
 });
-listInspectResult.push(boxInspectResult);
 
-const boxMetrics = new Box({
-  x: () => boxInspectResult.x(),
-  y: () => boxInspectResult.y(),
-  w: () => boxInspectResult.w(),
-  h: getMetricGridHeight,
-  background: getBorderColor,
-  borderColor: getBorderColor,
-  borderWidth: 1,
-  pointerEvents: 'none',
-  zIndex: 2,
+const detailHex = new DetailPane({
+  x: () => rightOf(detailPreview.box, 12),
+  y: () => detailPreview.box.y(),
+  w: () => (getInspectContentWidth() - 12) * 0.4,
+  h: 410,
+  title: '字节概览',
+  badge: {
+    text: '前 256 字节',
+    chip: false,
+  },
+  background: getHexColor,
 });
-listInspectResult.push(boxMetrics);
 
-function getMetricCellX(index) {
-  return () => {
-    if (!isPhoneViewport()) {
-      const width = (boxMetrics.w() - 5) / 4;
-      return boxMetrics.x() + 1 + index * (width + 1);
-    }
-    const width = (boxMetrics.w() - 3) / 2;
-    return boxMetrics.x() + 1 + (index % 2) * (width + 1);
-  };
-}
+setStyleWhen(detailPreview.box, isCompactViewport, new Style({
+  y: () => below(metricCells[2].box, 12),
+  w: () => getInspectContentWidth(),
+}));
+setStyleWhen(detailHex.box, isCompactViewport, new Style({
+  x: () => detailPreview.box.x(),
+  y: () => below(detailPreview.box, 12),
+  w: () => getInspectContentWidth(),
+}));
+setStyleWhen(
+  [detailPreview.box, detailHex.box],
+  isPhoneViewport,
+  new Style({ h: 350 }),
+);
 
-function getMetricCellY(index) {
-  return () => {
-    if (!isPhoneViewport()) {
-      return boxMetrics.y() + 1;
-    }
-    const height = (boxMetrics.h() - 3) / 2;
-    return boxMetrics.y() + 1 + Math.floor(index / 2) * (height + 1);
-  };
-}
-
-function getMetricCellWidth() {
-  return () => {
-    if (isPhoneViewport()) {
-      return (boxMetrics.w() - 3) / 2;
-    }
-    return (boxMetrics.w() - 5) / 4;
-  };
-}
-
-function createMetricBox(index, caption, textValue) {
-  const box = new Box({
-    x: getMetricCellX(index),
-    y: getMetricCellY(index),
-    w: getMetricCellWidth(),
-    h: () => {
-      if (isPhoneViewport()) {
-        return (boxMetrics.h() - 3) / 2;
-      }
-      return boxMetrics.h() - 2;
-    },
-    background: COLORS.surfaceMuted,
-    pointerEvents: 'none',
-    zIndex: 3,
-  });
-  const labelCaption = new Label(caption, {
-    x: () => box.x() + 16,
-    y: () => box.y() + 12,
-    fontSize: 10,
-    color: COLORS.inkFaint,
-    zIndex: 4,
-  });
-  const labelValue = new Label({
-    text: textValue,
-    x: () => box.x() + 16,
-    y: () => box.y() + 29,
-    fontSize: 13,
-    fontWeight: 700,
-    whiteSpace: 'nowrap',
-    zIndex: 4,
-  });
-  listInspectResult.push(box, labelCaption, labelValue);
-  return box;
-}
-
-createMetricBox(0, '检测类型', () => stateApp.inspectType());
-createMetricBox(1, '解码大小', () => stateApp.inspectSize());
-createMetricBox(2, 'Base64 长度', () => stateApp.inspectLength());
-createMetricBox(3, '文本编码', () => stateApp.inspectEncoding());
-
-function getDetailLayout() {
-  const width = boxInspectResult.w();
-  const columnGap = 12;
-  const firstWidth = (width - columnGap) * 0.6;
-  const secondWidth = width - columnGap - firstWidth;
-  return {
-    x: boxInspectResult.x(),
-    y: boxMetrics.y() + boxMetrics.h() + 12,
-    firstWidth,
-    secondWidth,
-    columnGap,
-  };
-}
-
-const boxPreviewPane = new Box({
-  x: () => getDetailLayout().x,
-  y: () => getDetailLayout().y,
-  w: () =>
-    isCompactViewport()
-      ? boxInspectResult.w()
-      : getDetailLayout().firstWidth,
-  h: getDetailPaneHeight,
-  background: COLORS.surface,
-  borderColor: getBorderColor(),
-  borderWidth: 1,
-  pointerEvents: 'none',
-  zIndex: 2,
-});
-listInspectResult.push(boxPreviewPane);
-
-const boxPreviewHead = new Box({
-  x: () => boxPreviewPane.x() + 1,
-  y: () => boxPreviewPane.y() + 1,
-  w: () => boxPreviewPane.w() - 2,
-  h: 48,
-  background: COLORS.surfaceMuted,
-  borderColor: getBorderColor(),
-  borderWidth: 0,
-  pointerEvents: 'none',
-  zIndex: 3,
-});
-listInspectResult.push(boxPreviewHead);
-
-const labelPreviewTitle = new Label('内容预览', {
-  x: () => boxPreviewHead.x() + 13,
-  y: () => boxPreviewHead.y() + 14,
-  fontSize: 14,
-  fontWeight: 700,
-  zIndex: 4,
-});
-listInspectResult.push(labelPreviewTitle);
-
-const boxMimeChip = new Box({
-  w: () => labelMimeChip.w() + 14,
-  h: 24,
-  x: () =>
-    boxPreviewHead.x() + boxPreviewHead.w() - 13 - boxMimeChip.w(),
-  y: () => boxPreviewHead.y() + 12,
-  background: COLORS.active,
-  borderColor: getBorderColor(),
-  borderWidth: 1,
-  pointerEvents: 'none',
-  zIndex: 4,
-});
-const labelMimeChip = new Label({
-  text: () => stateApp.inspectMime(),
-  x: () => boxMimeChip.x() + 7,
-  y: () => centerInY(boxMimeChip, labelMimeChip),
-  fontSize: 9,
-  fontWeight: 700,
-  letterSpacing: 0.7,
-  color: COLORS.inkStrong,
-  whiteSpace: 'nowrap',
-  zIndex: 5,
-});
-listInspectResult.push(boxMimeChip, labelMimeChip);
-
-const inspectPreview = new ContentControl({
-  x: () => boxPreviewPane.x() + 1,
-  y: () => boxPreviewPane.y() + 49,
-  w: () => boxPreviewPane.w() - 2,
-  h: () => boxPreviewPane.h() - 50,
-  tagName: 'div',
-  padding: '16px',
-  background: 'var(--bk-preview-bg)',
+const inspectPreviewText = new TextArea({
+  x: () => detailPreview.content.x(),
+  y: () => detailPreview.content.y(),
+  w: () => detailPreview.content.w(),
+  h: () => detailPreview.content.h(),
+  ariaLabel: '内容文本预览',
+  readOnly: true,
+  value: () => stateApp.inspectPreviewText(),
+  padding: 16,
+  background: getPreviewColor,
   color: COLORS.ink,
   fontFamily: FONT_SANS,
   fontSize: 12,
   lineHeight: 1.7,
-  whiteSpace: 'normal',
-});
-listInspectResult.push(inspectPreview.box);
-
-const boxHexPane = new Box({
-  x: () =>
-    isCompactViewport()
-      ? getDetailLayout().x
-      : getDetailLayout().x
-        + getDetailLayout().firstWidth
-        + getDetailLayout().columnGap,
-  y: () =>
-    isCompactViewport()
-      ? getDetailLayout().y + getDetailPaneHeight() + 12
-      : getDetailLayout().y,
-  w: () =>
-    isCompactViewport()
-      ? boxInspectResult.w()
-      : getDetailLayout().secondWidth,
-  h: getDetailPaneHeight,
-  background: COLORS.surface,
-  borderColor: getBorderColor(),
-  borderWidth: 1,
-  pointerEvents: 'none',
-  zIndex: 2,
-});
-listInspectResult.push(boxHexPane);
-
-const boxHexHead = new Box({
-  x: () => boxHexPane.x() + 1,
-  y: () => boxHexPane.y() + 1,
-  w: () => boxHexPane.w() - 2,
-  h: 48,
-  background: COLORS.surfaceMuted,
-  pointerEvents: 'none',
-  zIndex: 3,
-});
-listInspectResult.push(boxHexHead);
-
-const labelHexTitle = new Label('字节概览', {
-  x: () => boxHexHead.x() + 13,
-  y: () => boxHexHead.y() + 14,
-  fontSize: 14,
-  fontWeight: 700,
   zIndex: 4,
 });
-const labelHexHint = new Label('前 256 字节', {
-  x: () => boxHexHead.x() + boxHexHead.w() - 13 - labelHexHint.w(),
-  y: () => boxHexHead.y() + 17,
+const groupInspectPreviewText = new Group(inspectPreviewText);
+setVisibleWhen(
+  groupInspectPreviewText,
+  () => stateApp.inspectPreviewMode() === 'text',
+);
+
+const inspectPreviewImage = new ImageBox({
+  x: () => detailPreview.content.x() + 16,
+  y: () => detailPreview.content.y() + 16,
+  w: () => detailPreview.content.w() - 32,
+  h: () => detailPreview.content.h() - 32,
+  ariaLabel: 'Base64 解码预览',
+  alt: 'Base64 解码预览',
+  src: () => stateApp.inspectPreviewImage(),
+  fit: 'contain',
+  zIndex: 4,
+  onError: () => {
+    stateApp.inspectPreviewMode = 'message';
+    stateApp.inspectPreviewTitle = '无法渲染图像';
+    stateApp.inspectPreviewMessage =
+      '文件字节有效，可下载后使用本地应用打开。';
+  },
+});
+const groupInspectPreviewImage = new Group(inspectPreviewImage);
+setVisibleWhen(
+  groupInspectPreviewImage,
+  () => stateApp.inspectPreviewMode() === 'image',
+);
+
+const labelInspectPreviewSymbol = new Label('01', {
+  fontFamily: FONT_MONO,
+  fontSize: 24,
+  color: COLORS.inkSoft,
+  zIndex: 4,
+});
+const labelInspectPreviewTitle = new Label({
+  text: () => stateApp.inspectPreviewTitle(),
+  fontSize: 13,
+  fontWeight: 700,
+  color: COLORS.inkSoft,
+  zIndex: 4,
+});
+const labelInspectPreviewMessage = new Label({
+  text: () => stateApp.inspectPreviewMessage(),
+  maxWidth: 260,
   fontSize: 11,
   color: COLORS.inkFaint,
+  align: 'center',
   zIndex: 4,
 });
-listInspectResult.push(labelHexTitle, labelHexHint);
+const stackInspectPreviewMessage = setStackY(
+  [
+    labelInspectPreviewSymbol,
+    labelInspectPreviewTitle,
+    labelInspectPreviewMessage,
+  ],
+  {
+    x: () =>
+      centerInX(detailPreview.content, stackInspectPreviewMessage),
+    y: () =>
+      centerInY(detailPreview.content, stackInspectPreviewMessage),
+    gap: 8,
+    align: 'center',
+  },
+);
+const groupInspectPreviewMessage = new Group({
+  stack: stackInspectPreviewMessage,
+});
+setVisibleWhen(
+  groupInspectPreviewMessage,
+  () => stateApp.inspectPreviewMode() === 'message',
+);
 
-const inspectHex = new ContentControl({
-  x: () => boxHexPane.x() + 1,
-  y: () => boxHexPane.y() + 49,
-  w: () => boxHexPane.w() - 2,
-  h: () => boxHexPane.h() - 50,
-  tagName: 'pre',
-  padding: '16px',
-  background: 'var(--bk-hex-bg)',
+detailPreview.previewText = inspectPreviewText;
+detailPreview.previewImage = inspectPreviewImage;
+detailPreview.previewMessage = groupInspectPreviewMessage;
+detailPreview.group.refresh();
+
+const inspectHex = new TextArea({
+  x: () => detailHex.content.x(),
+  y: () => detailHex.content.y(),
+  w: () => detailHex.content.w(),
+  h: () => detailHex.content.h(),
+  ariaLabel: '字节概览',
+  readOnly: true,
+  wrap: 'off',
+  value: () => stateApp.inspectHex(),
+  padding: 16,
+  background: getHexColor,
   color: '#333333',
   fontFamily: FONT_MONO,
   fontSize: 10,
   lineHeight: 1.75,
-  whiteSpace: 'pre',
+  zIndex: 4,
 });
-listInspectResult.push(inspectHex.box);
+detailHex.editor = inspectHex;
+detailHex.group.refresh();
 
-const groupInspectResult = new Group({ items: listInspectResult });
+const groupInspectResult = new Group({
+  metrics: metricCells,
+  preview: detailPreview,
+  hex: detailHex,
+});
 setVisibleWhen(groupInspectResult, () => stateApp.inspectReady());
 
-const boxInspectError = new Box({
+const statusInspectError = new StatusBar({
   x: () => boxInspectPanel.x() + 1,
-  y: getInspectInputBottom,
+  y: () => bottomEdge(inspectInput),
   w: () => boxInspectPanel.w() - 2,
   h: 38,
   background: '#f0f0f0',
-  borderColor: getBorderColor(),
   borderWidth: 0,
-  pointerEvents: 'none',
   zIndex: 2,
-});
-const boxInspectErrorDot = new Box({
-  x: () => boxInspectError.x() + 14,
-  y: () => boxInspectError.y() + 15,
-  w: 7,
-  h: 7,
-  background: COLORS.ink,
-  pointerEvents: 'none',
-  zIndex: 3,
-});
-const labelInspectError = new Label({
   text: () => stateApp.inspectError(),
-  x: () => boxInspectError.x() + 31,
-  y: () => boxInspectError.y() + 10,
-  fontSize: 12,
   color: COLORS.ink,
-  zIndex: 4,
 });
-const groupInspectError = new Group({
-  bar: boxInspectError,
-  dot: boxInspectErrorDot,
-  label: labelInspectError,
-});
-setVisibleWhen(groupInspectError, () => Boolean(stateApp.inspectError()));
+setVisibleWhen(
+  statusInspectError.group,
+  () => Boolean(stateApp.inspectError()),
+);
+
+function getInspectPanelBottom() {
+  if (stateApp.inspectReady()) {
+    return bottomEdge(detailHex.box, 16);
+  }
+  if (stateApp.inspectError()) {
+    return bottomEdge(statusInspectError.box, 1);
+  }
+  return bottomEdge(inspectInput, 1);
+}
 
 const groupInspectPanel = new Group({
   panel: boxInspectPanel,
-  input: inspectInput.box,
-  errorGroup: groupInspectError,
-  resultGroup: groupInspectResult,
+  input: inspectInput,
+  error: statusInspectError,
+  result: groupInspectResult,
 });
 setVisibleWhen(groupInspectPanel, () => stateApp.tab() === 'inspect');
 
-const labelToast = new Label({
-  text: () => stateApp.toastText(),
-  x: () => centerInX(boxToast, labelToast),
-  y: () => centerInY(boxToast, labelToast),
-  fontSize: 12,
-  color: COLORS.surface,
-  whiteSpace: 'nowrap',
-  zIndex: 102,
-});
 const boxToast = new Box({
   x: () => viewport.w() - 24 - boxToast.w(),
   y: () => viewport.h() - 24 - boxToast.h(),
@@ -2210,15 +1644,17 @@ const boxToast = new Box({
   pointerEvents: 'none',
   zIndex: 100,
 });
+const labelToast = new Label({
+  text: () => stateApp.toastText(),
+  fontSize: 12,
+  color: COLORS.surface,
+  whiteSpace: 'nowrap',
+  zIndex: 102,
+})
+.centerInX(boxToast)
+.centerInY(boxToast);
 const groupToast = new Group({ box: boxToast, label: labelToast });
 setVisibleWhen(groupToast, () => stateApp.toastVisible());
-
-function centerInX(reference, target) {
-  return (
-    reference.x()
-    + centerOffset(reference.w(), target.w())
-  );
-}
 
 let toastTimer = null;
 
@@ -2238,21 +1674,10 @@ async function copyText(value, successMessage = '已复制') {
     return;
   }
   try {
-    await navigator.clipboard.writeText(value);
+    await writeClipboardText(value);
     showToast(successMessage);
   } catch {
-    const textarea = document.createElement('textarea');
-    textarea.value = value;
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    const copied = document.execCommand('copy');
-    textarea.remove();
-    showToast(
-      copied ? successMessage : '复制失败，请手动选择内容',
-      !copied,
-    );
+    showToast('复制失败，请手动选择内容', true);
   }
 }
 
@@ -2267,7 +1692,6 @@ function setUiStyle(style) {
   } catch {
     // Keep switching usable when storage is blocked.
   }
-  setRootTheme();
 }
 
 function setTextMode(mode) {
@@ -2286,7 +1710,7 @@ function setTextStatus(message, isError = false) {
 }
 
 function updateTextConversion() {
-  const input = textInput.element?.value ?? '';
+  const input = textInput.getValue();
   const mode = stateApp.textMode();
   let output = '';
   let status = '';
@@ -2371,7 +1795,6 @@ function setOutputFontSize(rawValue) {
     return;
   }
   stateApp.outputFontSize = value;
-  applyTextOutputStyle();
 }
 
 function setOutputLineHeight(rawValue) {
@@ -2380,7 +1803,6 @@ function setOutputLineHeight(rawValue) {
     return;
   }
   stateApp.outputLineHeight = value;
-  applyTextOutputStyle();
 }
 
 function commitOutputLineHeight(rawValue) {
@@ -2388,123 +1810,55 @@ function commitOutputLineHeight(rawValue) {
   const next = Number.isFinite(value) ? value : 1.75;
   stateApp.outputLineHeight = next;
   numberOutputLineHeight.setValue(next);
-  applyTextOutputStyle();
-}
-
-function applyTextOutputStyle() {
-  const family =
-    stateApp.outputFontFamily() === 'songti'
-      ? '"SimSun", "宋体", serif'
-      : FONT_SANS;
-  textOutput.setTextStyle({
-    fontFamily: family,
-    fontSize: stateApp.outputFontSize(),
-    lineHeight: stateApp.outputLineHeight(),
-  });
-}
-
-function appendTextPreview(text) {
-  const pre = document.createElement('pre');
-  pre.style.margin = '0';
-  pre.style.whiteSpace = 'pre-wrap';
-  pre.style.wordBreak = 'break-word';
-  pre.style.fontFamily = FONT_SANS;
-  pre.style.fontSize = '12px';
-  pre.style.lineHeight = '1.7';
-  const trimmed = text.trim();
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    try {
-      pre.textContent = JSON.stringify(JSON.parse(text), null, 2);
-    } catch {
-      pre.textContent = text;
-    }
-  } else {
-    pre.textContent = text;
-  }
-  return pre;
-}
-
-function createPreviewMessage(title, message) {
-  const wrapper = document.createElement('div');
-  wrapper.style.minHeight = '240px';
-  wrapper.style.height = '100%';
-  wrapper.style.display = 'flex';
-  wrapper.style.flexDirection = 'column';
-  wrapper.style.alignItems = 'center';
-  wrapper.style.justifyContent = 'center';
-  wrapper.style.gap = '8px';
-  wrapper.style.textAlign = 'center';
-  wrapper.style.color = COLORS.inkFaint;
-  const symbol = document.createElement('div');
-  symbol.textContent = '01';
-  symbol.style.fontFamily = FONT_MONO;
-  symbol.style.fontSize = '24px';
-  symbol.style.color = COLORS.inkSoft;
-  const strong = document.createElement('strong');
-  strong.textContent = title;
-  strong.style.fontSize = '13px';
-  strong.style.color = COLORS.inkSoft;
-  const span = document.createElement('span');
-  span.textContent = message;
-  span.style.maxWidth = '260px';
-  span.style.fontSize = '11px';
-  wrapper.append(symbol, strong, span);
-  return wrapper;
 }
 
 function renderInspectPreview(result) {
-  if (!inspectPreview.element) {
+  stateApp.inspectPreviewImage = '';
+  stateApp.inspectPreviewText = '';
+  stateApp.inspectPreviewTitle = '';
+  stateApp.inspectPreviewMessage = '';
+  if (!result) {
+    stateApp.inspectPreviewMode = 'empty';
     return;
   }
-  inspectPreview.replaceChildren();
   if (result.kind === 'image') {
-    const image = document.createElement('img');
-    image.alt = 'Base64 解码预览';
-    image.src =
+    stateApp.inspectPreviewImage =
       `data:${result.mime};base64,${bytesToBase64(result.bytes)}`;
-    image.style.maxWidth = '100%';
-    image.style.maxHeight = '100%';
-    image.style.display = 'block';
-    image.style.margin = 'auto';
-    image.style.objectFit = 'contain';
-    image.addEventListener(
-      'error',
-      () => {
-        inspectPreview.replaceChildren(
-          createPreviewMessage(
-            '无法渲染图像',
-            '文件字节有效，可下载后使用本地应用打开。',
-          ),
-        );
-      },
-      { once: true },
-    );
-    inspectPreview.replaceChildren(image);
+    stateApp.inspectPreviewMode = 'image';
     return;
   }
   if (result.kind === 'text') {
     try {
-      const text = decoderFatal.decode(result.bytes);
-      inspectPreview.replaceChildren(
-        appendTextPreview(text.slice(0, 30000)),
-      );
+      const decoded = decoderFatal.decode(result.bytes);
+      const text = decoded.slice(0, 30000);
+      const trimmed = text.trim();
+      let preview = text;
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          preview = JSON.stringify(JSON.parse(text), null, 2);
+        } catch {
+          // Keep non-JSON text unchanged.
+        }
+      }
+      stateApp.inspectPreviewText = preview;
+      stateApp.inspectPreviewMode = 'text';
       return;
     } catch {
       // Fall through for invalid UTF-8 data declared as text.
     }
   }
-  inspectPreview.replaceChildren(
-    createPreviewMessage(
-      '二进制内容',
-      '当前格式不支持文本预览，可下载原始文件查看。',
-    ),
-  );
+  stateApp.inspectPreviewTitle = '二进制内容';
+  stateApp.inspectPreviewMessage =
+    '当前格式不支持文本预览，可下载原始文件查看。';
+  stateApp.inspectPreviewMode = 'message';
 }
 
 function analyzeInspectInput() {
-  const source = inspectInput.element?.value ?? '';
+  const source = inspectInput.getValue();
   stateApp.inspectError = '';
   stateApp.inspectReady = false;
+  stateApp.inspectHex = '';
+  renderInspectPreview(null);
   if (!source.trim()) {
     currentInspect = null;
     stateApp.inspectError = '请先粘贴 Base64 内容';
@@ -2540,14 +1894,14 @@ function analyzeInspectInput() {
     stateApp.inspectEncoding = encoding;
     stateApp.inspectMime = currentInspect.mime;
     renderInspectPreview(currentInspect);
-    inspectHex.setText(createHexDump(bytes));
+    stateApp.inspectHex = createHexDump(bytes);
     stateApp.inspectReady = true;
   } catch (error) {
     currentInspect = null;
     stateApp.inspectReady = false;
     stateApp.inspectError = error.message;
-    inspectPreview.replaceChildren();
-    inspectHex.setText('');
+    stateApp.inspectHex = '';
+    renderInspectPreview(null);
   }
 }
 
@@ -2567,18 +1921,13 @@ function downloadInspectBytes() {
   const blob = new Blob([currentInspect.bytes], {
     type: currentInspect.mime,
   });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download =
-    `decoded-content${extension ? `.${extension}` : '.bin'}`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  downloadBlob(
+    `decoded-content${extension ? `.${extension}` : '.bin'}`,
+    blob,
+  );
 }
 
-document.addEventListener('keydown', (event) => {
+listenGlobal('keydown', (event) => {
   if (
     (event.ctrlKey || event.metaKey)
     && event.key.toLowerCase() === 'k'
@@ -2589,7 +1938,5 @@ document.addEventListener('keydown', (event) => {
 });
 
 mount({ scroll: true });
-setRootTheme();
 textInput.setPlaceholder('粘贴 Base64 或 Data URL…');
-applyTextOutputStyle();
 updateTextConversion();

@@ -43,6 +43,10 @@ import {
   centerOffset,
   fitWidth,
   getLineHeight,
+  insideBottom,
+  insideLeft,
+  insideRight,
+  insideTop,
   isViewportNarrow,
   leftEdge,
   leftOf,
@@ -401,6 +405,8 @@ test('base component options and helper layout functions use current values', ()
     assert.equal(centerOffset(320, 80), 120);
     assert.equal(fitWidth(390, 920, 16), 358);
     assert.equal(getLineHeight(15.2, 1.6), 15.2 * 1.6);
+    assert.equal(insideLeft(a, 7), 19);
+    assert.equal(insideTop(a, 5), 29);
   } finally {
     cleanup(a, b);
   }
@@ -417,6 +423,10 @@ test('directional layout helpers place components on all four sides', () => {
     assert.equal(target.y(), 154);
     assert.equal(rightOf(reference, 8), 288);
     assert.equal(below(reference, 6), 226);
+    assert.equal(insideLeft(reference, 7), 207);
+    assert.equal(insideRight(reference, target, 6), 244);
+    assert.equal(insideTop(reference, 5), 185);
+    assert.equal(insideBottom(reference, target, 4), 196);
 
     reference.x = 250;
     reference.y = 200;
@@ -471,6 +481,18 @@ test('component layout methods mutate and return the current component', () => {
     assert.equal(target.y(), 193);
     target.h = 10;
     assert.equal(target.y(), 223);
+
+    assert.equal(
+      target
+        .insideLeft(reference, 9)
+        .insideTop(reference, 11),
+      target,
+    );
+    assert.equal(target.x(), 309);
+    assert.equal(target.y(), 191);
+    reference.y = 190;
+    assert.equal(target.y(), 201);
+    reference.y = 180;
 
     assert.equal(target.centerInX(reference), target);
     assert.equal(target.x(), 330);

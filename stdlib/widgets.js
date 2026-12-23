@@ -2,6 +2,7 @@ import {
   Box,
   Input,
   Link,
+  Native,
   Style,
   Text,
   applyDefaults,
@@ -151,6 +152,419 @@ export class InputText extends Input {
       },
       options || {},
     );
+  }
+}
+
+function readObject(value) {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value
+    : {};
+}
+
+function readOptionRecord(owner, key) {
+  const value = owner[key];
+  const resolved = typeof value === 'function' ? value.call(owner, owner) : value;
+  return readObject(resolved);
+}
+
+function readControlOptions(options) {
+  const result = { ...(options || {}) };
+  delete result.attributes;
+  delete result.styles;
+  return result;
+}
+
+function cssLength(value, fallback = '0px') {
+  if (value === null || value === undefined || value === '') {
+    return fallback;
+  }
+  return typeof value === 'number' ? `${value}px` : String(value);
+}
+
+function cssLineHeight(value, fallback = 1.4) {
+  const next = Number(value);
+  return Number.isFinite(next) ? String(next) : String(fallback);
+}
+
+export class TextArea extends Native {
+  constructor(options = {}) {
+    const extraAttributes = options.attributes ?? {};
+    const extraStyles = options.styles ?? {};
+    super({ ...options, tagName: 'textarea' });
+    applyDefaults(
+      this,
+      {
+        w: 220,
+        h: 120,
+        zIndex: 6,
+        value: '',
+        placeholder: '',
+        readOnly: false,
+        disabled: false,
+        spellCheck: false,
+        autocomplete: 'off',
+        wrap: 'soft',
+        focused: false,
+        dragging: false,
+        padding: 16,
+        background: theme.colorSurface,
+        color: theme.colorText,
+        fontFamily: theme.fontMono,
+        fontSize: 13,
+        fontWeight: 400,
+        lineHeight: 1.75,
+        border: '0 solid transparent',
+        borderRadius: 0,
+        resize: 'none',
+        overflowY: 'auto',
+        tabSize: 2,
+        outline: 'none',
+        outlineOffset: 0,
+        accentColor: theme.colorPrimary,
+      },
+      readControlOptions(options),
+    );
+    this.extraAttributes = extraAttributes;
+    this.extraStyles = extraStyles;
+    if (options.ariaLabel === undefined) {
+      this.ariaLabel = () => String(this.placeholder() || '文本输入');
+    }
+    this.attributes = () => ({
+      spellcheck: this.spellCheck() ? 'true' : 'false',
+      autocomplete: this.autocomplete(),
+      placeholder: this.placeholder(),
+      wrap: this.wrap(),
+      disabled: this.disabled() ? true : null,
+      readonly: this.readOnly() ? true : null,
+      ...readOptionRecord(this, 'extraAttributes'),
+    });
+    this.styles = () => ({
+      boxSizing: 'border-box',
+      resize: this.resize(),
+      overflowY: this.overflowY(),
+      padding: cssLength(this.padding()),
+      background: this.background(),
+      color: this.color(),
+      fontFamily: this.fontFamily(),
+      fontSize: cssLength(this.fontSize()),
+      fontWeight: this.fontWeight(),
+      lineHeight: cssLineHeight(this.lineHeight()),
+      border: this.border(),
+      borderRadius: cssLength(this.borderRadius()),
+      tabSize: String(this.tabSize()),
+      accentColor: this.accentColor(),
+      outline:
+        this.focused() || this.dragging()
+          ? `2px solid ${theme.colorText}`
+          : this.outline(),
+      outlineOffset: cssLength(this.outlineOffset()),
+      ...readOptionRecord(this, 'extraStyles'),
+    });
+
+    this.listen('focus', () => {
+      this.focused = true;
+    });
+    this.listen('blur', () => {
+      this.focused = false;
+    });
+    this.listen('dragenter', (event) => {
+      event.preventDefault();
+      this.dragging = true;
+    });
+    this.listen('dragover', (event) => {
+      event.preventDefault();
+      this.dragging = true;
+    });
+    this.listen('dragleave', () => {
+      this.dragging = false;
+    });
+    this.listen('drop', (event) => {
+      event.preventDefault();
+      this.dragging = false;
+      const file = event.dataTransfer?.files?.[0] ?? null;
+      this.onDropFile?.call(this, file, event);
+    });
+  }
+
+  setPlaceholder(value) {
+    this.placeholder = String(value ?? '');
+    return this;
+  }
+}
+
+export class SelectBox extends Native {
+  constructor(options = {}) {
+    const extraAttributes = options.attributes ?? {};
+    const extraStyles = options.styles ?? {};
+    super({ ...options, tagName: 'select' });
+    applyDefaults(
+      this,
+      {
+        w: 96,
+        h: 30,
+        zIndex: 8,
+        options: [],
+        value: '',
+        disabled: false,
+        padding: '3px 5px',
+        border: `1px solid ${theme.colorBorder}`,
+        borderRadius: 0,
+        background: theme.colorSurface,
+        color: theme.colorText,
+        fontFamily: theme.fontText,
+        fontSize: 11,
+      },
+      readControlOptions(options),
+    );
+    this.extraAttributes = extraAttributes;
+    this.extraStyles = extraStyles;
+    if (options.ariaLabel === undefined) {
+      this.ariaLabel = '选择';
+    }
+    this.attributes = () => ({
+      disabled: this.disabled() ? true : null,
+      ...readOptionRecord(this, 'extraAttributes'),
+    });
+    this.styles = () => ({
+      boxSizing: 'border-box',
+      padding: cssLength(this.padding()),
+      border: this.border(),
+      borderRadius: cssLength(this.borderRadius()),
+      background: this.background(),
+      color: this.color(),
+      fontFamily: this.fontFamily(),
+      fontSize: cssLength(this.fontSize()),
+      ...readOptionRecord(this, 'extraStyles'),
+    });
+  }
+}
+
+export class RangeInput extends Native {
+  constructor(options = {}) {
+    const extraAttributes = options.attributes ?? {};
+    const extraStyles = options.styles ?? {};
+    super({ ...options, tagName: 'input' });
+    applyDefaults(
+      this,
+      {
+        w: 80,
+        h: 18,
+        zIndex: 8,
+        min: 0,
+        max: 100,
+        step: 1,
+        value: 0,
+        disabled: false,
+        accentColor: theme.colorPrimary,
+      },
+      readControlOptions(options),
+    );
+    this.extraAttributes = extraAttributes;
+    this.extraStyles = extraStyles;
+    if (options.ariaLabel === undefined) {
+      this.ariaLabel = '滑块';
+    }
+    this.attributes = () => ({
+      type: 'range',
+      min: String(this.min()),
+      max: String(this.max()),
+      step: String(this.step()),
+      disabled: this.disabled() ? true : null,
+      ...readOptionRecord(this, 'extraAttributes'),
+    });
+    this.styles = () => ({
+      margin: '0',
+      padding: '0',
+      border: '0',
+      background: 'transparent',
+      accentColor: this.accentColor(),
+      ...readOptionRecord(this, 'extraStyles'),
+    });
+  }
+}
+
+export class NumberInput extends Native {
+  constructor(options = {}) {
+    const extraAttributes = options.attributes ?? {};
+    const extraStyles = options.styles ?? {};
+    super({ ...options, tagName: 'input' });
+    applyDefaults(
+      this,
+      {
+        w: 54,
+        h: 30,
+        zIndex: 8,
+        min: '',
+        max: '',
+        step: 1,
+        value: '',
+        disabled: false,
+        readOnly: false,
+        padding: '4px 6px',
+        border: `1px solid ${theme.colorBorder}`,
+        borderRadius: 0,
+        background: theme.colorSurface,
+        color: theme.colorText,
+        fontFamily: theme.fontText,
+        fontSize: 11,
+      },
+      readControlOptions(options),
+    );
+    this.extraAttributes = extraAttributes;
+    this.extraStyles = extraStyles;
+    if (options.ariaLabel === undefined) {
+      this.ariaLabel = '数值';
+    }
+    this.attributes = () => ({
+      type: 'number',
+      inputmode: 'decimal',
+      min: this.min() === '' ? null : String(this.min()),
+      max: this.max() === '' ? null : String(this.max()),
+      step: String(this.step()),
+      disabled: this.disabled() ? true : null,
+      readonly: this.readOnly() ? true : null,
+      ...readOptionRecord(this, 'extraAttributes'),
+    });
+    this.styles = () => ({
+      boxSizing: 'border-box',
+      padding: cssLength(this.padding()),
+      border: this.border(),
+      borderRadius: cssLength(this.borderRadius()),
+      background: this.background(),
+      color: this.color(),
+      fontFamily: this.fontFamily(),
+      fontSize: cssLength(this.fontSize()),
+      ...readOptionRecord(this, 'extraStyles'),
+    });
+  }
+}
+
+export class CheckboxInput extends Native {
+  constructor(options = {}) {
+    const extraAttributes = options.attributes ?? {};
+    const extraStyles = options.styles ?? {};
+    super({ ...options, tagName: 'input' });
+    applyDefaults(
+      this,
+      {
+        w: 15,
+        h: 15,
+        zIndex: 8,
+        checked: false,
+        disabled: false,
+        accentColor: theme.colorPrimary,
+      },
+      readControlOptions(options),
+    );
+    this.extraAttributes = extraAttributes;
+    this.extraStyles = extraStyles;
+    if (options.ariaLabel === undefined) {
+      this.ariaLabel = '选项';
+    }
+    this.attributes = () => ({
+      type: 'checkbox',
+      disabled: this.disabled() ? true : null,
+      ...readOptionRecord(this, 'extraAttributes'),
+    });
+    this.styles = () => ({
+      margin: '0',
+      accentColor: this.accentColor(),
+      ...readOptionRecord(this, 'extraStyles'),
+    });
+  }
+
+  getChecked() {
+    return Boolean(this.checked());
+  }
+
+  setChecked(value) {
+    this.checked = Boolean(value);
+    return this;
+  }
+
+  toggle() {
+    this.click();
+    return this;
+  }
+}
+
+export class FilePicker extends Native {
+  constructor(options = {}) {
+    const extraAttributes = options.attributes ?? {};
+    const extraStyles = options.styles ?? {};
+    super({ ...options, tagName: 'input' });
+    applyDefaults(
+      this,
+      {
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        visible: false,
+        zIndex: 6,
+        accept: '',
+        multiple: false,
+        disabled: false,
+      },
+      readControlOptions(options),
+    );
+    this.extraAttributes = extraAttributes;
+    this.extraStyles = extraStyles;
+    this.ariaLabel = options.ariaLabel ?? '选择文件';
+    this.attributes = () => ({
+      type: 'file',
+      accept: this.accept() || null,
+      multiple: this.multiple() ? true : null,
+      disabled: this.disabled() ? true : null,
+      ...readOptionRecord(this, 'extraAttributes'),
+    });
+    this.styles = () => ({
+      display: 'none',
+      ...readOptionRecord(this, 'extraStyles'),
+    });
+  }
+
+  open() {
+    this.click();
+    return this;
+  }
+
+  clearFiles() {
+    this.clearValue();
+    return this;
+  }
+}
+
+export class ImageBox extends Native {
+  constructor(options = {}) {
+    const extraAttributes = options.attributes ?? {};
+    const extraStyles = options.styles ?? {};
+    super({ ...options, tagName: 'img' });
+    applyDefaults(
+      this,
+      {
+        w: 200,
+        h: 200,
+        zIndex: 6,
+        src: '',
+        alt: '',
+        fit: 'contain',
+        background: 'transparent',
+      },
+      readControlOptions(options),
+    );
+    this.extraAttributes = extraAttributes;
+    this.extraStyles = extraStyles;
+    this.attributes = () => ({
+      src: this.src() || null,
+      alt: this.alt() || null,
+      ...readOptionRecord(this, 'extraAttributes'),
+    });
+    this.styles = () => ({
+      objectFit: this.fit(),
+      background: this.background(),
+      ...readOptionRecord(this, 'extraStyles'),
+    });
   }
 }
 

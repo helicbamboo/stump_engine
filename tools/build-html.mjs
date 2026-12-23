@@ -1,10 +1,19 @@
 import { spawn } from 'node:child_process';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildHtml } from '../engine/build/html.js';
 
 const projectRoot = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
+
+async function loadProjectVersion() {
+  const packagePath = path.join(projectRoot, 'package.json');
+  const packageInfo = JSON.parse(await readFile(packagePath, 'utf8'));
+  if (typeof packageInfo.version !== 'string' || packageInfo.version.trim() === '') {
+    throw new Error(`package.json must contain a non-empty version string: ${packagePath}`);
+  }
+  return packageInfo.version.trim();
+}
 
 function printUsage() {
   console.log(`Usage: node tools/build-html.mjs <entry.js> [...] [options]
@@ -96,6 +105,7 @@ if (shouldOpen && entries.length > 1) {
 const outputDirectory = path.resolve(projectRoot, outDir);
 const outputNames = new Set();
 const built = [];
+const version = await loadProjectVersion();
 
 for (const entry of entries) {
   const entryPath = path.resolve(projectRoot, entry);
@@ -121,6 +131,7 @@ for (const entry of entries) {
     entry: entryPath,
     output: path.join(outputDirectory, outputName),
     ...meta,
+    version,
     minify,
   });
   built.push(result);

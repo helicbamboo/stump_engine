@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,6 +45,37 @@ test('buildHtml escapes closing script tags inside bundled user code', async () 
     const html = await readFile(output, 'utf8');
     assert.doesNotMatch(html, /console\.log\("<\/script>/);
     assert.match(html, /console\.log\("<\\\/script>"\)/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('build command records the package version in the generated HTML', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump-engine-version-'));
+  const packageInfo = JSON.parse(
+    await readFile(path.join(projectRoot, 'package.json'), 'utf8'),
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(projectRoot, 'tools/build-html.mjs'),
+      path.join(projectRoot, 'examples/hello.js'),
+      '--out-dir',
+      directory,
+    ],
+    {
+      cwd: projectRoot,
+      encoding: 'utf8',
+    },
+  );
+
+  try {
+    assert.equal(result.status, 0, result.stderr);
+    const html = await readFile(path.join(directory, 'hello.html'), 'utf8');
+    assert.match(
+      html,
+      new RegExp(`<meta name="generator" content="Stump Engine ${packageInfo.version}">`),
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

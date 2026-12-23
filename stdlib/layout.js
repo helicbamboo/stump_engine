@@ -466,6 +466,14 @@ export function insideBottom(reference, target, padding = 0) {
   return bottomEdge(reference) - target.h() - padding;
 }
 
+export function insideTop(reference, padding = 0) {
+  return topEdge(reference, padding);
+}
+
+export function insideLeft(reference, padding = 0) {
+  return leftEdge(reference, padding);
+}
+
 export function fitWidth(availableWidth, maxWidth, inset = 0) {
   const visibleWidth = Math.max(0, Number(availableWidth) - Math.max(0, Number(inset)) * 2);
   return Math.min(Math.max(0, Number(maxWidth)), visibleWidth);
@@ -484,7 +492,9 @@ const layoutBelow = below;
 const layoutCenterInX = centerInX;
 const layoutCenterInY = centerInY;
 const layoutInsideBottom = insideBottom;
+const layoutInsideLeft = insideLeft;
 const layoutInsideRight = insideRight;
+const layoutInsideTop = insideTop;
 const layoutLeftOf = leftOf;
 const layoutRightOf = rightOf;
 
@@ -542,6 +552,22 @@ installComponentMethods({
     this.y = (self) => layoutInsideBottom(
       reference,
       self,
+      readMethodOption(padding, self),
+    );
+    return this;
+  },
+
+  insideTop(reference, padding = 0) {
+    this.y = (self) => layoutInsideTop(
+      reference,
+      readMethodOption(padding, self),
+    );
+    return this;
+  },
+
+  insideLeft(reference, padding = 0) {
+    this.x = (self) => layoutInsideLeft(
+      reference,
       readMethodOption(padding, self),
     );
     return this;
