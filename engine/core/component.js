@@ -331,10 +331,19 @@ function ensureOwnPlaceholder(target, key) {
 }
 
 function withUpdate(internal, key, fields) {
-  if (fields.kind === 'raw' || fields.kind === 'member') {
-    return fields;
-  }
   const state = fields;
+  state.owner = internal;
+  state.key = key;
+  state.dependents = null;
+  if (state.kind === 'raw' || state.kind === 'member') {
+    return state;
+  }
+  if (state.kind === 'formula') {
+    state.dirty = true;
+    state.hasCache = false;
+    state.deps = null;
+    state.depStates = null;
+  }
   state.update = function updateValue() {
     return runtime.read(internal, key, state);
   };
@@ -380,6 +389,7 @@ function assignState(internal, key, value, { initial = false } = {}) {
   }
 
   const next = withUpdate(internal, key, fields);
+  runtime.replaceState(current);
   internal.state.set(key, next);
   ensureOwnPlaceholder(internal.target, key);
   if (!initial) {
@@ -388,7 +398,9 @@ function assignState(internal, key, value, { initial = false } = {}) {
 }
 
 function setInternalState(internal, key, fields) {
+  const current = internal.state.get(key);
   const state = withUpdate(internal, key, fields);
+  runtime.replaceState(current);
   internal.state.set(key, state);
   ensureOwnPlaceholder(internal.target, key);
 }
@@ -433,6 +445,7 @@ function createComponentInstance(target, name, renderKind) {
     owned: new Set(),
     defaults: new Map(),
     eventListeners: new Map(),
+    dependencyRevision: 0,
     destroyed: false,
   };
   internalsByTarget.set(target, internals);
@@ -1415,6 +1428,7 @@ const proxyHandler = {
     if (!internal.state.has(key)) {
       return Reflect.deleteProperty(target, key);
     }
+    runtime.replaceState(internal.state.get(key));
     internal.state.delete(key);
     Reflect.deleteProperty(target, key);
     runtime.invalidate();
@@ -1709,6 +1723,9 @@ export class Component {
     }
     internal.owned.clear();
     internal.eventListeners.clear();
+    for (const state of internal.state.values()) {
+      runtime.replaceState(state);
+    }
     runtime.unregister(internal.proxy);
   }
 }

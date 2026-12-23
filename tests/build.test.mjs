@@ -10,7 +10,7 @@ import { buildHtml } from '../engine/build/html.js';
 const projectRoot = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
 
 test('buildHtml emits one self-contained local HTML file', async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump-engine-build-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump_engine-build-'));
   const output = path.join(directory, 'hello.html');
 
   try {
@@ -25,7 +25,7 @@ test('buildHtml emits one self-contained local HTML file', async () => {
     assert.match(html, /<meta name="generator" content="Stump Engine">/);
     assert.match(html, /<script type="module">/);
     assert.match(html, /b 的位置始终由 a 推导/);
-    assert.match(html, /stump-engine-style/);
+    assert.match(html, /stump_engine-style/);
     assert.doesNotMatch(html, /<script[^>]+\bsrc=/i);
     assert.doesNotMatch(html, /<link[^>]+\bhref=/i);
   } finally {
@@ -34,7 +34,7 @@ test('buildHtml emits one self-contained local HTML file', async () => {
 });
 
 test('buildHtml escapes closing script tags inside bundled user code', async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump-engine-escape-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump_engine-escape-'));
   const entry = path.join(directory, 'entry.js');
   const output = path.join(directory, 'entry.html');
   const { writeFile } = await import('node:fs/promises');
@@ -51,7 +51,7 @@ test('buildHtml escapes closing script tags inside bundled user code', async () 
 });
 
 test('build command records the package version in the generated HTML', async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump-engine-version-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump_engine-version-'));
   const packageInfo = JSON.parse(
     await readFile(path.join(projectRoot, 'package.json'), 'utf8'),
   );
@@ -82,7 +82,7 @@ test('build command records the package version in the generated HTML', async ()
 });
 
 test('buildHtml embeds description and an inline SVG favicon', async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump-engine-meta-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump_engine-meta-'));
   const output = path.join(directory, 'meta.html');
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>';
 

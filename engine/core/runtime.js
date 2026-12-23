@@ -111,6 +111,7 @@ export class Runtime {
     this.revision = 0;
     this.components = new Set();
     this.listeners = new Set();
+    this.formulaStates = new Set();
     this.scheduled = false;
     this.evalStack = [];
     this.fixedPointFrames = [];
@@ -135,6 +136,18 @@ export class Runtime {
     }
   }
 
+  replaceState(state) {
+    if (!state) {
+      return;
+    }
+    if (state.owner) {
+      state.owner.dependencyRevision += 1;
+    }
+    this.formulaStates.delete(state);
+    this.detachDependencies(state);
+    this.invalidateDependents(state);
+  }
+
   invalidate(kind = 'layout') {
     this.revision += 1;
     if (kind !== 'scroll' && this.listeners.size > 0) {
@@ -148,6 +161,9 @@ export class Runtime {
 
   touch() {
     this.revision += 1;
+    for (const state of [...this.formulaStates]) {
+      this.markStateDirty(state);
+    }
   }
 
   flush() {
@@ -187,11 +203,15 @@ export class Runtime {
     }
 
     const outerStack = this.evalStack;
+    const outerParent = outerStack[outerStack.length - 1] || null;
+    const outerFixedPoint =
+      this.fixedPointFrames[this.fixedPointFrames.length - 1] || null;
     const initializing = typeof initial === 'function';
     const frame = {
       token,
       candidate: initializing ? 0 : initial,
       initializing,
+      depStates: new Set(),
     };
     this.evalStack = [];
     this.fixedPointFrames.push(frame);
@@ -222,6 +242,16 @@ export class Runtime {
         `Fixed point did not converge after ${FIXED_POINT_PASS_LIMIT} passes.`,
       );
     } finally {
+      if (outerParent) {
+        for (const dependency of frame.depStates) {
+          this.addFrameDependency(outerParent, dependency);
+        }
+      }
+      if (outerFixedPoint) {
+        for (const dependency of frame.depStates) {
+          outerFixedPoint.depStates.add(dependency);
+        }
+      }
       this.fixedPointFrames.pop();
       this.fixedPointDepth -= 1;
       this.evalStack = outerStack;
@@ -233,7 +263,11 @@ export class Runtime {
     const label = `${record.label}.${key}`;
     const parentFrame = this.evalStack[this.evalStack.length - 1];
     if (parentFrame) {
-      parentFrame.deps.set(token, record);
+      this.addFrameDependency(parentFrame, state);
+    } else if (this.fixedPointDepth > 0) {
+      const fixedPointFrame =
+        this.fixedPointFrames[this.fixedPointFrames.length - 1];
+      fixedPointFrame?.depStates.add(state);
     }
 
     if (state.kind === 'reference') {
@@ -253,7 +287,7 @@ export class Runtime {
       return state.value;
     }
     const speculative = this.fixedPointDepth > 0;
-    if (!speculative && state.cachedRevision === this.revision) {
+    if (!speculative && state.hasCache && !state.dirty) {
       return state.cachedValue;
     }
 
@@ -266,19 +300,95 @@ export class Runtime {
       throw new FormulaError(`Dependency cycle: ${chain.join(' -> ')}`);
     }
 
-    const frame = { token, label, deps: new Map() };
+    const frame = {
+      token,
+      label,
+      state,
+      deps: new Map(),
+      depStates: new Set(),
+    };
     this.evalStack.push(frame);
     try {
       const value = state.fn.call(record.proxy, record.proxy);
       if (!speculative) {
-        state.cachedRevision = this.revision;
+        this.setDependencies(state, frame);
         state.cachedValue = value;
-        state.deps = frame.deps;
+        state.hasCache = true;
+        state.dirty = false;
+        this.formulaStates.add(state);
       }
       return value;
     } finally {
       this.evalStack.pop();
     }
+  }
+
+  addFrameDependency(frame, state) {
+    if (!frame || frame.state === state) {
+      return;
+    }
+    const token = `${state.owner.id}.${String(state.key)}`;
+    frame.deps.set(token, state.owner);
+    frame.depStates.add(state);
+  }
+
+  setDependencies(state, frame) {
+    const nextDependencies =
+      frame.depStates.size > 0 ? frame.depStates : null;
+    if (sameDependencySet(state.depStates, nextDependencies)) {
+      state.deps = frame.deps;
+      return;
+    }
+    this.detachDependencies(state);
+    state.deps = frame.deps;
+    state.depStates = nextDependencies;
+    state.owner.dependencyRevision += 1;
+    if (!state.depStates) {
+      return;
+    }
+    for (const dependency of state.depStates) {
+      if (!dependency.dependents) {
+        dependency.dependents = new Set();
+      }
+      dependency.dependents.add(state);
+    }
+  }
+
+  detachDependencies(state) {
+    if (!state.depStates) {
+      return;
+    }
+    for (const dependency of state.depStates) {
+      dependency.dependents?.delete(state);
+      if (dependency.dependents?.size === 0) {
+        dependency.dependents = null;
+      }
+    }
+    state.depStates = null;
+  }
+
+  invalidateDependents(state) {
+    const dependents = state.dependents;
+    if (!dependents || dependents.size === 0) {
+      state.dependents = null;
+      return;
+    }
+    state.dependents = null;
+    for (const dependent of [...dependents]) {
+      this.markStateDirty(dependent);
+    }
+  }
+
+  markStateDirty(state) {
+    if (state.kind !== 'formula' || state.dirty) {
+      return;
+    }
+    state.owner.dependencyRevision += 1;
+    state.dirty = true;
+    state.hasCache = false;
+    this.formulaStates.delete(state);
+    this.detachDependencies(state);
+    this.invalidateDependents(state);
   }
 
   measureText(text, style = {}) {
@@ -299,49 +409,33 @@ export class Runtime {
     targetKey,
     visited = new Set(),
   ) {
-    let currentRecord = record;
-    let currentKey = key;
-    let state = currentRecord.state.get(currentKey);
+    const targetState = targetRecord.state.get(targetKey);
+    return this.dependsOnState(
+      record.state.get(key),
+      targetState,
+      visited,
+    );
+  }
 
+  dependsOnState(state, targetState, visited = new Set()) {
     while (state?.kind === 'reference') {
-      currentRecord = state.source;
-      currentKey = state.key;
-      state = currentRecord.state.get(currentKey);
+      state = state.source.state.get(state.key);
     }
-
-    if (
-      currentRecord === targetRecord &&
-      currentKey === targetKey
-    ) {
+    if (!state) {
+      return false;
+    }
+    if (state === targetState) {
       return true;
     }
-
-    const token = `${currentRecord.id}.${currentKey}`;
-    if (visited.has(token)) {
+    if (visited.has(state)) {
       return false;
     }
-    visited.add(token);
-
-    if (!state?.deps) {
+    visited.add(state);
+    if (!state.depStates) {
       return false;
     }
-
-    const targetToken = `${targetRecord.id}.${targetKey}`;
-    for (const [dependencyToken, dependencyRecord] of state.deps) {
-      if (dependencyToken === targetToken) {
-        return true;
-      }
-      const separator = dependencyToken.indexOf('.');
-      const dependencyKey = dependencyToken.slice(separator + 1);
-      if (
-        this.dependsOn(
-          dependencyRecord,
-          dependencyKey,
-          targetRecord,
-          targetKey,
-          visited,
-        )
-      ) {
+    for (const dependency of state.depStates) {
+      if (this.dependsOnState(dependency, targetState, visited)) {
         return true;
       }
     }
@@ -363,6 +457,21 @@ export class Runtime {
     }
     return false;
   }
+}
+
+function sameDependencySet(first, second) {
+  if (first === second) {
+    return true;
+  }
+  if (!first || !second || first.size !== second.size) {
+    return false;
+  }
+  for (const dependency of first) {
+    if (!second.has(dependency)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export const runtime = new Runtime();

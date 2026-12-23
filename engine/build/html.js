@@ -57,7 +57,7 @@ export async function buildHtml({
   const outputPath = path.resolve(output);
   const bundle = await build({
     entryPoints: [entryPath],
-    outfile: path.join(path.dirname(outputPath), '.stump-engine-inline.js'),
+    outfile: path.join(path.dirname(outputPath), '.stump_engine-inline.js'),
     bundle: true,
     write: false,
     format: 'esm',

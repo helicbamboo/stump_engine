@@ -329,6 +329,7 @@ export function setViewportScrollY(value) {
     return false;
   }
   state.value = next;
+  runtime.replaceState(state);
   runtime.invalidate('scroll');
   return true;
 }

@@ -8,8 +8,8 @@ import {
 import { runtime } from '../core/runtime.js';
 import { installBrowserMetrics } from './metrics.js';
 
-const STYLE_ID = 'stump-engine-style';
-const ROOT_ID = 'stump-engine-root';
+const STYLE_ID = 'stump_engine-style';
+const ROOT_ID = 'stump_engine-root';
 const ENGINE_STYLE = `
 html, body {
   margin: 0;
@@ -151,6 +151,8 @@ const EVENTS = [
 ];
 
 const PROPERTY_BY_EVENT = new Map(EVENTS);
+const CAPTURE_EVENTS = new Set(['focus', 'blur', 'load', 'error']);
+const DIRECT_POINTER_EVENTS = ['pointerenter', 'pointerleave'];
 const RENDERABLE = new Set([
   'box',
   'link',
@@ -261,14 +263,14 @@ function ensureStyle() {
   return style;
 }
 
-function dispatchEvent(component, kind, type, event) {
+function dispatchEvent(component, element, type, event) {
   const internal = getInternal(component);
   if (internal.destroyed) {
     return;
   }
+  const kind = internal.renderKind;
 
   if (type === 'input' || type === 'change') {
-    const element = event.currentTarget;
     if (kind === 'input') {
       component.value = element.value;
     } else if (kind === 'native') {
@@ -284,7 +286,6 @@ function dispatchEvent(component, kind, type, event) {
     }
   }
 
-  const element = event.currentTarget;
   const handlesPointerFocus = element.matches(
     'a[href], button, input, select, textarea, summary',
   );
@@ -296,17 +297,32 @@ function dispatchEvent(component, kind, type, event) {
     element.focus({ preventScroll: true });
   }
 
-  const listeners = internal.eventListeners.get(type);
-  if (listeners) {
-    for (const listener of [...listeners]) {
-      listener.call(component, event);
-    }
+  // Delegated listeners run on the stage, but component handlers expect
+  // currentTarget to be the component element, as with direct listeners.
+  const shadowsCurrentTarget = event.currentTarget !== element;
+  if (shadowsCurrentTarget) {
+    Object.defineProperty(event, 'currentTarget', {
+      configurable: true,
+      value: element,
+    });
   }
+  try {
+    const listeners = internal.eventListeners.get(type);
+    if (listeners) {
+      for (const listener of [...listeners]) {
+        listener.call(component, event);
+      }
+    }
 
-  const property = PROPERTY_BY_EVENT.get(type);
-  const handler = property ? component[property] : undefined;
-  if (typeof handler === 'function') {
-    handler.call(component, event);
+    const property = PROPERTY_BY_EVENT.get(type);
+    const handler = property ? component[property] : undefined;
+    if (typeof handler === 'function') {
+      handler.call(component, event);
+    }
+  } finally {
+    if (shadowsCurrentTarget) {
+      delete event.currentTarget;
+    }
   }
 }
 
@@ -332,9 +348,50 @@ function setInlineStyleProperty(entry, property, value) {
 function createRenderer(root, stage) {
   const entries = new Map();
   const formEntries = new Map();
+  const componentByElement = new WeakMap();
+  const scrollDependentComponents = new Set();
   let errorElement = null;
   let lastFormBindings = new Map();
   const viewportInternal = getInternal(viewport);
+
+  function handleDirectPointerEvent(event) {
+    const element = event.currentTarget;
+    const component = componentByElement.get(element);
+    if (component) {
+      dispatchEvent(component, element, event.type, event);
+    }
+  }
+
+  function createDelegatedHandler(type, directTarget) {
+    return (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        return;
+      }
+      const element = target.closest('.stump-node');
+      if (!element) {
+        return;
+      }
+      if (directTarget && target !== element) {
+        return;
+      }
+      const component = componentByElement.get(element);
+      if (component) {
+        dispatchEvent(component, element, type, event);
+      }
+    };
+  }
+
+  const delegatedListeners = [];
+  for (const [type] of EVENTS) {
+    if (DIRECT_POINTER_EVENTS.includes(type)) {
+      continue;
+    }
+    const capture = CAPTURE_EVENTS.has(type);
+    const listener = createDelegatedHandler(type, capture);
+    stage.addEventListener(type, listener, capture);
+    delegatedListeners.push([type, listener, capture]);
+  }
 
   function createEntry(component, kind, tagName = null) {
     let element;
@@ -362,10 +419,9 @@ function createRenderer(root, stage) {
 
     const internal = getInternal(component);
     element.dataset.fuiId = String(internal.id);
-    for (const [type] of EVENTS) {
-      element.addEventListener(type, (event) => {
-        dispatchEvent(component, kind, type, event);
-      });
+    componentByElement.set(element, component);
+    for (const type of DIRECT_POINTER_EVENTS) {
+      element.addEventListener(type, handleDirectPointerEvent);
     }
 
     stage.appendChild(element);
@@ -380,7 +436,7 @@ function createRenderer(root, stage) {
       nativeAttributes: new Set(),
       nativeStyles: new Map(),
       nativeOptionsSignature: null,
-      scrollDependent: true,
+      scrollDependencyRevision: -1,
     };
     entries.set(component, entry);
     return entry;
@@ -925,17 +981,76 @@ function createRenderer(root, stage) {
     }
 
     scrollState.value = 0;
-    runtime.touch();
+    runtime.replaceState(scrollState);
     try {
       return readHeight();
     } finally {
       scrollState.value = actualScrollY;
-      runtime.touch();
+      runtime.replaceState(scrollState);
+    }
+  }
+
+  function applyEntry(component, entry, kind, formBindings) {
+    applyCommon(component, entry);
+    if (kind === 'box') {
+      applyBox(component, entry);
+    } else if (kind === 'button') {
+      applyButton(component, entry, formBindings.get(component));
+    } else if (kind === 'link') {
+      applyLink(component, entry);
+    } else if (kind === 'text') {
+      applyText(component, entry);
+    } else if (kind === 'input') {
+      applyInput(component, entry, formBindings.get(component));
+    } else if (kind === 'native') {
+      applyNative(component, entry);
+    }
+
+    if (kind === 'native' && !entry.nativeCleanup) {
+      entry.nativeCleanup = bindNativeExecutor(
+        component,
+        (command, args) =>
+          executeNativeCommand(component, entry, command, args),
+      );
+    }
+
+    if (kind === 'native' && !entry.mounted) {
+      entry.mounted = true;
+      const mountHandler = component.onMount;
+      if (typeof mountHandler === 'function') {
+        const cleanup = mountHandler.call(component, entry.element);
+        if (cleanup !== null && cleanup !== undefined) {
+          if (typeof cleanup !== 'function') {
+            throw new TypeError(
+              'Native onMount() must return a cleanup function or nothing.',
+            );
+          }
+          entry.cleanup = cleanup;
+        }
+      }
+    }
+  }
+
+  function refreshScrollDependencies(components) {
+    for (const component of components) {
+      const entry = entries.get(component);
+      if (!entry) {
+        continue;
+      }
+      const internal = getInternal(component);
+      if (entry.scrollDependencyRevision === internal.dependencyRevision) {
+        continue;
+      }
+      entry.scrollDependencyRevision = internal.dependencyRevision;
+      if (runtime.dependsOnAny(internal, viewportInternal, 'scrollY')) {
+        scrollDependentComponents.add(component);
+      } else {
+        scrollDependentComponents.delete(component);
+      }
     }
   }
 
   function renderFrame({ scrollOnly = false } = {}) {
-    const seen = new Set();
     const formBindings = scrollOnly
       ? lastFormBindings
       : syncFormEntries();
@@ -943,6 +1058,18 @@ function createRenderer(root, stage) {
       lastFormBindings = formBindings;
     }
 
+    if (scrollOnly) {
+      for (const component of scrollDependentComponents) {
+        const entry = entries.get(component);
+        if (!entry) {
+          continue;
+        }
+        applyEntry(component, entry, entry.kind, formBindings);
+      }
+      return;
+    }
+
+    const seen = new Set();
     for (const component of runtime.components) {
       const internal = getInternal(component);
       if (internal.destroyed || !RENDERABLE.has(internal.renderKind)) {
@@ -960,71 +1087,23 @@ function createRenderer(root, stage) {
         const nextTagName = nativeTagName(component);
         if (nextTagName !== entry.tagName) {
           entries.delete(component);
+          scrollDependentComponents.delete(component);
           disposeEntry(entry);
           entry = createEntry(component, kind, nextTagName);
         }
       }
       seen.add(component);
-      if (scrollOnly && !entry.scrollDependent) {
-        continue;
-      }
-
-      applyCommon(component, entry);
-      if (kind === 'box') {
-        applyBox(component, entry);
-      } else if (kind === 'button') {
-        applyButton(component, entry, formBindings.get(component));
-      } else if (kind === 'link') {
-        applyLink(component, entry);
-      } else if (kind === 'text') {
-        applyText(component, entry);
-      } else if (kind === 'input') {
-        applyInput(component, entry, formBindings.get(component));
-      } else if (kind === 'native') {
-        applyNative(component, entry);
-      }
-
-      if (kind === 'native' && !entry.nativeCleanup) {
-        entry.nativeCleanup = bindNativeExecutor(
-          component,
-          (command, args) =>
-            executeNativeCommand(component, entry, command, args),
-        );
-      }
-
-      if (kind === 'native' && !entry.mounted) {
-        entry.mounted = true;
-        const mountHandler = component.onMount;
-        if (typeof mountHandler === 'function') {
-          const cleanup = mountHandler.call(component, entry.element);
-          if (cleanup !== null && cleanup !== undefined) {
-            if (typeof cleanup !== 'function') {
-              throw new TypeError(
-                'Native onMount() must return a cleanup function or nothing.',
-              );
-            }
-            entry.cleanup = cleanup;
-          }
-        }
-      }
-
-      if (!scrollOnly) {
-        entry.scrollDependent = runtime.dependsOnAny(
-          internal,
-          viewportInternal,
-          'scrollY',
-        );
-      }
+      applyEntry(component, entry, kind, formBindings);
     }
 
-    if (!scrollOnly) {
-      for (const [component, entry] of [...entries]) {
-        if (!seen.has(component)) {
-          entries.delete(component);
-          disposeEntry(entry);
-        }
+    for (const [component, entry] of [...entries]) {
+      if (!seen.has(component)) {
+        entries.delete(component);
+        scrollDependentComponents.delete(component);
+        disposeEntry(entry);
       }
     }
+    refreshScrollDependencies(seen);
   }
 
   function clearError() {
@@ -1063,10 +1142,14 @@ function createRenderer(root, stage) {
   }
 
   function destroy() {
+    for (const [type, listener, capture] of delegatedListeners) {
+      stage.removeEventListener(type, listener, capture);
+    }
     for (const entry of entries.values()) {
       disposeEntry(entry);
     }
     entries.clear();
+    scrollDependentComponents.clear();
     for (const entry of formEntries.values()) {
       entry.element.remove();
     }

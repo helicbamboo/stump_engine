@@ -226,6 +226,46 @@ test('dynamic dependencies, caching and cycle recovery work', () => {
   }
 });
 
+test('formula invalidation only recomputes formulas that depend on the changed value', () => {
+  const state = new Box();
+  const target = new Box();
+  let xRuns = 0;
+  let yRuns = 0;
+
+  try {
+    state.a = 1;
+    state.b = 1;
+    target.x = () => {
+      xRuns += 1;
+      return state.a() * 2;
+    };
+    target.y = () => {
+      yRuns += 1;
+      return state.b() * 3;
+    };
+
+    assert.equal(target.x(), 2);
+    assert.equal(target.x(), 2);
+    assert.equal(xRuns, 1);
+    assert.equal(target.y(), 3);
+    assert.equal(yRuns, 1);
+
+    state.a = 5;
+    assert.equal(target.x(), 10);
+    assert.equal(xRuns, 2);
+    assert.equal(target.y(), 3);
+    assert.equal(yRuns, 1);
+
+    state.b = 2;
+    assert.equal(target.y(), 6);
+    assert.equal(yRuns, 2);
+    assert.equal(target.x(), 10);
+    assert.equal(xRuns, 2);
+  } finally {
+    cleanup(state, target);
+  }
+});
+
 test('fixedPoint resolves a shared-offset layout cycle and verifies consistency', () => {
   const first = new Box({ h: 30 });
   const second = new Box({ h: 20 });
@@ -2441,6 +2481,8 @@ test('scroll invalidation stays scroll-only and discovers formula dependencies',
   assert.equal(page.y(), 120);
   assert.equal(mirror.y(), 120);
   assert.equal(follower.y(), 160);
+  const pageRevision = getInternal(page).dependencyRevision;
+  const fixedRevision = getInternal(fixed).dependencyRevision;
   assert.equal(
     runtime.dependsOnAny(
       getInternal(page),
@@ -2488,6 +2530,8 @@ test('scroll invalidation stays scroll-only and discovers formula dependencies',
     assert.equal(mirror.y(), 75);
     assert.equal(follower.y(), 115);
     assert.equal(fixed.y(), 30);
+    assert.ok(getInternal(page).dependencyRevision > pageRevision);
+    assert.equal(getInternal(fixed).dependencyRevision, fixedRevision);
   } finally {
     unsubscribe();
     setViewportScrollY(0);

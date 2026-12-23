@@ -327,6 +327,7 @@ export function setVisibleWhen(group, condition) {
   }
   assertCanRestructure('setVisibleWhen');
   group[GROUP_VISIBLE] = condition;
+  runtime.touch();
   runtime.invalidate();
   return group;
 }

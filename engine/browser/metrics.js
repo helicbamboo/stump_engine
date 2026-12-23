@@ -4,8 +4,14 @@ const DEFAULT_FONT_FAMILY =
   '"Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
 const DEFAULT_WHITE_SPACE = 'pre-wrap';
 const DEFAULT_OVERFLOW_WRAP = 'anywhere';
+const NATURAL_CACHE_LIMIT = 1000;
+const WRAP_CACHE_LIMIT = 2000;
 
 let probe = null;
+let probeStyleSignature = null;
+let cacheDocument = null;
+const naturalCache = new Map();
+const wrapCache = new Map();
 
 function numeric(value, fallback) {
   if (value === null || value === undefined || value === '') {
@@ -21,6 +27,54 @@ function wrapWidthOf(value) {
   }
   const parsed = Number(value);
   return Number.isFinite(parsed) ? Math.max(0, parsed) : null;
+}
+
+function normalizeTextStyle(style) {
+  const fontSize = Math.max(0, numeric(style.fontSize, 16));
+  const lineHeight = Math.max(0, numeric(style.lineHeight, 1.35));
+  return {
+    fontSize,
+    lineHeight,
+    letterSpacing: numeric(style.letterSpacing, 0),
+    fontWeight: String(style.fontWeight ?? 400),
+    fontStyle: String(style.fontStyle || 'normal'),
+    fontFamily: String(style.fontFamily || DEFAULT_FONT_FAMILY),
+    whiteSpace: String(style.whiteSpace ?? DEFAULT_WHITE_SPACE),
+    overflowWrap: String(style.overflowWrap ?? DEFAULT_OVERFLOW_WRAP),
+    wrapWidth: wrapWidthOf(style.wrapWidth),
+  };
+}
+
+function textMeasurementKey(text, style) {
+  return JSON.stringify([
+    text,
+    style.fontFamily,
+    style.fontSize,
+    style.fontWeight,
+    style.fontStyle,
+    style.lineHeight,
+    style.letterSpacing,
+    style.whiteSpace,
+    style.overflowWrap,
+  ]);
+}
+
+function readCached(cache, key) {
+  if (!cache.has(key)) {
+    return null;
+  }
+  const value = cache.get(key);
+  cache.delete(key);
+  cache.set(key, value);
+  return value;
+}
+
+function writeCached(cache, key, value, limit) {
+  cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > limit) {
+    cache.delete(cache.keys().next().value);
+  }
 }
 
 function createProbe() {
@@ -44,57 +98,72 @@ function createProbe() {
   return element;
 }
 
-function configureProbe(element, text, style) {
-  const content = String(text ?? '');
-  const fontSize = Math.max(0, numeric(style.fontSize, 16));
-  const lineHeight = Math.max(0, numeric(style.lineHeight, 1.35));
-  const letterSpacing = numeric(style.letterSpacing, 0);
-  const weight = style.fontWeight ?? 400;
-  const fontStyle = style.fontStyle || 'normal';
-  const fontFamily = style.fontFamily || DEFAULT_FONT_FAMILY;
-  const whiteSpace = String(style.whiteSpace ?? DEFAULT_WHITE_SPACE);
-  const overflowWrap = String(style.overflowWrap ?? DEFAULT_OVERFLOW_WRAP);
-
+function configureProbe(element, content, style) {
   if (element.textContent !== content) {
     element.textContent = content;
   }
-  element.style.fontFamily = String(fontFamily);
-  element.style.fontSize = `${fontSize}px`;
-  element.style.fontWeight = String(weight);
-  element.style.fontStyle = String(fontStyle);
-  element.style.lineHeight = String(lineHeight);
-  element.style.letterSpacing = `${letterSpacing}px`;
-  element.style.whiteSpace = whiteSpace;
-  element.style.overflowWrap = overflowWrap;
-
-  return {
-    lineBox: fontSize * lineHeight,
-    wrapWidth: wrapWidthOf(style.wrapWidth),
-  };
+  const styleSignature = JSON.stringify([
+    style.fontFamily,
+    style.fontSize,
+    style.fontWeight,
+    style.fontStyle,
+    style.lineHeight,
+    style.letterSpacing,
+    style.whiteSpace,
+    style.overflowWrap,
+  ]);
+  if (styleSignature !== probeStyleSignature) {
+    element.style.fontFamily = style.fontFamily;
+    element.style.fontSize = `${style.fontSize}px`;
+    element.style.fontWeight = style.fontWeight;
+    element.style.fontStyle = style.fontStyle;
+    element.style.lineHeight = String(style.lineHeight);
+    element.style.letterSpacing = `${style.letterSpacing}px`;
+    element.style.whiteSpace = style.whiteSpace;
+    element.style.overflowWrap = style.overflowWrap;
+    probeStyleSignature = styleSignature;
+  }
 }
 
 function measureWithProbe(element, text, style = {}) {
-  const { lineBox, wrapWidth } = configureProbe(element, text, style);
-
-  element.style.width = 'max-content';
-  const naturalRect = element.getBoundingClientRect();
-  const naturalWidth = Math.ceil(naturalRect.width);
-  const naturalHeight = naturalRect.height;
-
-  if (wrapWidth !== null) {
-    element.style.width = `${wrapWidth}px`;
+  const content = String(text ?? '');
+  const normalized = normalizeTextStyle(style);
+  const naturalKey = textMeasurementKey(content, normalized);
+  let natural = readCached(naturalCache, naturalKey);
+  if (!natural) {
+    configureProbe(element, content, normalized);
+    element.style.width = 'max-content';
+    const rect = element.getBoundingClientRect();
+    natural = {
+      width: Math.ceil(rect.width),
+      height: Math.max(
+        normalized.fontSize * normalized.lineHeight,
+        rect.height,
+      ),
+    };
+    writeCached(naturalCache, naturalKey, natural, NATURAL_CACHE_LIMIT);
   }
-  const wrappedHeight =
-    wrapWidth === null
-      ? naturalHeight
-      : element.getBoundingClientRect().height;
+
+  const { wrapWidth } = normalized;
+  if (wrapWidth === null) {
+    return natural;
+  }
+
+  const wrapKey = `${naturalKey}\u0000${wrapWidth}`;
+  let wrappedHeight = readCached(wrapCache, wrapKey);
+  if (wrappedHeight === null) {
+    configureProbe(element, content, normalized);
+    element.style.width = `${wrapWidth}px`;
+    wrappedHeight = Math.max(
+      normalized.fontSize * normalized.lineHeight,
+      element.getBoundingClientRect().height,
+    );
+    writeCached(wrapCache, wrapKey, wrappedHeight, WRAP_CACHE_LIMIT);
+  }
 
   return {
-    width:
-      wrapWidth === null
-        ? naturalWidth
-        : Math.min(naturalWidth, wrapWidth),
-    height: Math.max(lineBox, wrappedHeight),
+    width: Math.min(natural.width, wrapWidth),
+    height: wrappedHeight,
   };
 }
 
@@ -102,8 +171,15 @@ export function installBrowserMetrics(host = null) {
   if (typeof document === 'undefined') {
     return;
   }
+  if (cacheDocument !== document) {
+    cacheDocument = document;
+    naturalCache.clear();
+    wrapCache.clear();
+    probeStyleSignature = null;
+  }
   if (!probe || probe.ownerDocument !== document) {
     probe = createProbe();
+    probeStyleSignature = null;
   }
   if (!probe.isConnected) {
     const parent = host || document.body || document.documentElement;
