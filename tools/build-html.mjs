@@ -1,13 +1,15 @@
+#!/usr/bin/env node
+
 import { spawn } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildHtml } from '../engine/build/html.js';
 
-const projectRoot = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
+const packageRoot = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
 
-async function loadProjectVersion() {
-  const packagePath = path.join(projectRoot, 'package.json');
+async function loadPackageVersion() {
+  const packagePath = path.join(packageRoot, 'package.json');
   const packageInfo = JSON.parse(await readFile(packagePath, 'utf8'));
   if (typeof packageInfo.version !== 'string' || packageInfo.version.trim() === '') {
     throw new Error(`package.json must contain a non-empty version string: ${packagePath}`);
@@ -16,10 +18,10 @@ async function loadProjectVersion() {
 }
 
 function printUsage() {
-  console.log(`Usage: node tools/build-html.mjs <entry.js> [...] [options]
+  console.log(`Usage: stump_engine-build <entry.js> [...] [options]
 
 Options:
-  --out-dir <dir>  Output directory relative to the project (default: dist)
+  --out-dir <dir>  Output directory relative to the current directory (default: dist)
   --minify         Minify the inlined JavaScript
   --open           Open the generated HTML in the default browser
   --help           Show this message`);
@@ -68,9 +70,10 @@ const entries = [];
 let outDir = 'dist';
 let minify = false;
 let shouldOpen = false;
+const argumentsList = process.argv.slice(2);
 
-for (let index = 0; index < process.argv.slice(2).length; index += 1) {
-  const argument = process.argv.slice(2)[index];
+for (let index = 0; index < argumentsList.length; index += 1) {
+  const argument = argumentsList[index];
   if (argument === '--help' || argument === '-h') {
     printUsage();
     process.exit(0);
@@ -79,7 +82,7 @@ for (let index = 0; index < process.argv.slice(2).length; index += 1) {
   } else if (argument === '--open') {
     shouldOpen = true;
   } else if (argument === '--out-dir') {
-    outDir = process.argv.slice(2)[index + 1];
+    outDir = argumentsList[index + 1];
     index += 1;
     if (!outDir) {
       console.error('--out-dir requires a directory path.');
@@ -102,13 +105,14 @@ if (shouldOpen && entries.length > 1) {
   process.exit(1);
 }
 
-const outputDirectory = path.resolve(projectRoot, outDir);
+const workingDirectory = process.cwd();
+const outputDirectory = path.resolve(workingDirectory, outDir);
 const outputNames = new Set();
 const built = [];
-const version = await loadProjectVersion();
+const version = await loadPackageVersion();
 
 for (const entry of entries) {
-  const entryPath = path.resolve(projectRoot, entry);
+  const entryPath = path.resolve(workingDirectory, entry);
   try {
     const info = await stat(entryPath);
     if (!info.isFile()) {

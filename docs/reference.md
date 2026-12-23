@@ -31,6 +31,8 @@ button.box.onClick = (event) => {
 button.box.onClick; // 就是刚才传入的原始回调
 ```
 
+事件处理器内可以直接给组件属性赋值。给 `panel.visible = false` 或 `label.text = '已提交'` 这类属性赋值，会把原更新函数替换成恒返回新值的更新函数；后续依赖这些属性的公式仍会正常失效并重新求值。这适合局部、一次性的修改。如果属性需要继续跟随某个状态或其他组件，应修改它所依赖的状态，保留原来的更新函数。
+
 ## 可自洽的固定点循环
 
 有些布局公式在代数上会消掉一个公共偏移，但从直接调用路径看仍然经过自身。例如组件逐个向下摆放，同时整组内容在页面中垂直居中，总高度写成“最后一个的底边减第一个的顶边”时，高度会影响起点，起点又会影响这两个全局边缘。
@@ -155,7 +157,7 @@ class Card {
 引擎导出的全局 `setDefaults()` 会为之后新建的所有组件提供默认属性，包括标准库组合控件内部的组件：
 
 ```js
-import { setDefaults } from '../engine/index.js';
+import { setDefaults } from 'stump_engine';
 
 setDefaults({
   fontFamily: '"Segoe UI", "Microsoft YaHei", sans-serif',
@@ -204,7 +206,7 @@ this.subtitle = this.create(Text, { text: '说明', color: '#637083' });
 `Style` 是可复用的普通 JavaScript 类，不继承 `Component`，不会注册到运行时，也没有位置和渲染节点。样式实例保存普通属性值或属性更新函数，再通过 `setStyle(target, style)` 显式套用到具体组件；`target` 也可以是一组组件或样式实例。可以通过 `setStyle(derivedStyle, baseStyle)` 从一个样式实例复制出另一个样式实例：
 
 ```js
-import { Style, setStyle } from '../engine/index.js';
+import { Style, setStyle } from 'stump_engine';
 
 class PrimaryButtonStyle extends Style {
   background = function () {
@@ -240,8 +242,8 @@ setStyle(button.box, compactButtonStyle);
 `setStyleWhen(target, condition, style, styleNormal?)` 在同一个调用里描述普通样式和条件下的覆盖样式。`condition` 是普通更新函数，`style` 和可选的 `styleNormal` 都是 `Style` 实例，目标可以是组件、另一个 `Style`，或由它们组成的一层数组：
 
 ```js
-import { Style, setStyleWhen } from '../engine/index.js';
-import { isViewportNarrow } from '../stdlib/index.js';
+import { Style, setStyleWhen } from 'stump_engine';
+import { isViewportNarrow } from 'stump_engine/stdlib';
 
 const styleTitleNarrow = new Style({ fontSize: 32 });
 
@@ -255,8 +257,8 @@ setStyleWhen([title, subtitle], isViewportNarrow, styleHeadingNarrow);
 标准库提供不可修改的基础样式 `styleVisible` 和 `styleHidden`。需要根据状态整组显示或隐藏时，可以直接把它们传给 `setStyleWhen()`：
 
 ```js
-import { setStyleWhen } from '../engine/index.js';
-import { styleHidden, styleVisible } from '../stdlib/index.js';
+import { setStyleWhen } from 'stump_engine';
+import { styleHidden, styleVisible } from 'stump_engine/stdlib';
 
 setStyleWhen(
   [accountRow, passwordRow, submitButton.box],
@@ -286,8 +288,8 @@ setStyleWhen(
 `Group` 是标准库提供的普通类，不是组件，也没有坐标或尺寸。用户组合类仍在构造末尾创建 `this.group = new Group(this)`；创建时它会自动扫描这个对象里的直属组件，以及已经带有 `.group` 的嵌套组合：
 
 ```js
-import { Box } from '../engine/index.js';
-import { Group, setVisibleWhen } from '../stdlib/index.js';
+import { Box } from 'stump_engine';
+import { Group, setVisibleWhen } from 'stump_engine/stdlib';
 
 class LoginPanel {
   constructor() {
@@ -315,8 +317,8 @@ setVisibleWhen(login.group, () => mode.isLogin());
 `Form` 是引擎提供的普通 JavaScript 对象，不是组件。它不占位置、不建立组件树，也不管理控件的创建与销毁。你可以先创建输入框和按钮，之后再决定哪些控件属于同一个表单：
 
 ```js
-import { Form, mount } from '../engine/index.js';
-import { Button, InputText } from '../stdlib/index.js';
+import { Form, mount } from 'stump_engine';
+import { Button, InputText } from 'stump_engine/stdlib';
 
 const account = new InputText({
   name: 'user_id',

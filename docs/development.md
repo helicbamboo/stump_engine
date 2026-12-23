@@ -2,6 +2,41 @@
 
 本文说明如何从源码运行和构建 Stump Engine。面向页面编写者的内容见[界面写法指南](guide.md)，运行时的完整概念与接口见[核心模型与 API](reference.md)。
 
+## 作为 npm 包使用
+
+仓库已经具备 npm 包所需的公开入口和打包配置，但尚未发布到 npm registry。可以先在本仓库执行 `npm pack`，再在用户项目中安装生成的 `stump_engine-0.1.4.tgz`。
+
+公开入口如下：
+
+- `stump_engine` 对应 `engine/index.js`，提供组件、运行时、挂载和浏览器接口。
+- `stump_engine/stdlib` 对应 `stdlib/index.js`，提供用用户语言编写的布局和标准控件。
+- `stump_engine/build` 对应 `engine/build/html.js`，导出 `buildHtml()`。
+- `stump_engine-build` 是安装后的命令行入口，对应 `tools/build-html.mjs`。
+
+安装后的构建命令在调用者当前目录工作：
+
+```powershell
+npx stump_engine-build page.js
+npx stump_engine-build page.js --out-dir dist --minify
+npx stump_engine-build page.js --open
+npx stump_engine-build --help
+```
+
+入口路径和 `--out-dir` 都相对 `process.cwd()` 解析，默认输出到 `dist/<入口名>.html`。生成器版本从安装后的包自身读取。`esbuild` 是安装后的构建依赖；打开生成好的 HTML 不需要 Node.js 或 `esbuild`。
+
+也可以在 Node.js 代码中直接调用：
+
+```js
+import { buildHtml } from 'stump_engine/build';
+
+await buildHtml({
+  entry: 'page.js',
+  output: 'dist/page.html',
+});
+```
+
+发布包只包含 `engine/`、`stdlib/`、构建命令、文档和许可证，不包含测试、基准脚本、示例、图形启动器或开发服务器。
+
 ## 图形启动器
 
 在 Windows 资源管理器中双击项目根目录下的 `run-launcher.cmd`，点击「选择 JS...」选择一个 `.js` 入口，再点击「生成并打开 HTML」。入口可以是项目中的任意用户代码文件，例如 `examples/gallery.js` 或 `examples/hello.js`。启动器会把它导入的引擎和标准库一起打包进自包含的 HTML 文件，按入口文件名保存为 `dist/<入口名>.html`，然后直接用默认浏览器打开它。
@@ -36,6 +71,8 @@ node tools/build-html.mjs examples/hello.js --out-dir dist --minify
 node tools/build-html.mjs --help
 ```
 
+它与安装后的 `stump_engine-build` 使用同一套实现；入口和输出同样相对执行命令时的当前目录解析。
+
 如果入口文件旁有同名 `.meta.js`，构建命令会自动读取它导出的 `title`、`description`、`favicon` 和 `lang`，写入成品 HTML 的页面元信息。
 
 生成结果是单个 HTML 文件，JavaScript 已内联在 `<script type="module">` 中，没有外部脚本、样式表或运行时依赖。Node.js 和 `esbuild` 只在生成阶段使用；打开 HTML 时只需要支持 ES Module 和 `Proxy` 的现代浏览器。
@@ -54,10 +91,11 @@ npm run dev
 
 ```powershell
 npm test
+npm run test:package
 npm run test:all
 ```
 
-构建阶段使用 `esbuild` 打包源码，测试使用 Node.js 内置测试运行器。`npm test` 运行不依赖浏览器的核心与构建测试；`npm run test:browser` 使用 Playwright 在 Chromium、Firefox 和 WebKit 中打开真实 HTML 产物，验证交互、键盘、表单、响应式、滚动与挂载生命周期。
+构建阶段使用 `esbuild` 打包源码，测试使用 Node.js 内置测试运行器。`npm test` 运行不依赖浏览器的核心、构建与打包安装测试；`npm run test:package` 只运行打包安装测试，它会把当前仓库打成 tarball，安装到临时项目，再从仓库外导入引擎和标准库并生成 HTML。`npm run test:browser` 使用 Playwright 在 Chromium、Firefox 和 WebKit 中打开真实 HTML 产物，验证交互、键盘、表单、响应式、滚动与挂载生命周期。
 
 首次运行浏览器测试前需要安装 Playwright 浏览器：
 
@@ -90,6 +128,6 @@ tests/      运行时、构建产物、标准库和三层架构的自动测试
 
 ## 版本号
 
-项目版本号以 `package.json` 的 `version` 为唯一来源。这里暂不把版本号解释为严格的 SemVer 兼容承诺，而是把最后一位作为构建修订号：每完成一批改动，就按 `0.1.0 -> 0.1.1 -> 0.1.2 -> 0.1.3` 递增。
+项目版本号以 `package.json` 的 `version` 为唯一来源。这里暂不把版本号解释为严格的 SemVer 兼容承诺，而是把最后一位作为构建修订号：每完成一批改动，就按 `0.1.0 -> 0.1.1 -> 0.1.2 -> 0.1.3 -> 0.1.4` 递增。
 
-命令行或启动器生成 HTML 时，会把当前版本写入 `<meta name="generator" content="Stump Engine 0.1.3">`，因此旧产物可以直接看出它对应的引擎版本。
+命令行或启动器生成 HTML 时，会把当前版本写入 `<meta name="generator" content="Stump Engine 0.1.4">`，因此旧产物可以直接看出它对应的引擎版本。

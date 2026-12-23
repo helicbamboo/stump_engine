@@ -4,7 +4,7 @@ Stump Engine 是一个用 JavaScript 直接描述界面的浏览器 UI 引擎。
 
 它可以用两种方式工作：从源码构建单页应用，或者生成一个可独立打开的本地 HTML 文件。
 
-当前版本是 `0.1.3`，仍属于早期原型。它已经能用于个人页面和内部项目，也通过了现代浏览器中的交互与生命周期测试，但还不是可以直接替换生产 UI 框架的成熟版本。当前源码仓库可以直接使用，尚未发布为可安装的 npm 包。
+当前版本是 `0.1.4`，仍属于早期原型。它已经能用于个人页面和内部项目，也通过了现代浏览器中的交互与生命周期测试，但还不是可以直接替换生产 UI 框架的成熟版本。项目已经按标准 npm 包组织，可以用 `npm pack` 生成安装包；尚未执行 `npm publish`。
 
 ## 当前适合做什么
 
@@ -17,11 +17,11 @@ Stump Engine 是一个用 JavaScript 直接描述界面的浏览器 UI 引擎。
 
 ## 最短示例
 
-在仓库的 `examples/` 目录下新建一个入口文件时，可以这样写：
+安装包以后，用户代码只需要导入包名：
 
 ```js
-import { Box, mount, viewport } from '../engine/index.js';
-import { Label, rightOf } from '../stdlib/index.js';
+import { Box, mount, viewport } from 'stump_engine';
+import { Label, rightOf } from 'stump_engine/stdlib';
 
 const box = new Box({
   x: () => 10 + 0.1 * viewport.w(),
@@ -40,48 +40,56 @@ mount();
 
 `box.x` 是一个更新函数，`box.x()` 才得到当前数值；`box.x = 10` 会写成恒返回 `10` 的更新函数。上面代码没有选择器、盒模型、局部坐标或组件树，`label` 只依赖 `box` 和窗口宽度。
 
-## 使用方式
+## 安装与使用
+
+发布到 npm registry 后可以直接安装：
+
+```powershell
+npm install stump_engine
+```
+
+发布前可以在本仓库生成 tarball，再把它安装到用户项目：
+
+```powershell
+# 在本仓库
+npm pack
+
+# 在用户项目
+npm install path/to/stump_engine-0.1.4.tgz
+```
+
+包提供三个公开入口和一个构建命令：
+
+- `stump_engine`：引擎、组件、运行时、挂载和浏览器能力。
+- `stump_engine/stdlib`：用用户语言编写的布局函数、控件、样式和组合。
+- `stump_engine/build`：JavaScript API `buildHtml()`。
+- `stump_engine-build`：把任意用户 `.js` 入口打包成独立 HTML 的命令。
 
 ### 生成独立 HTML
 
-这是目前最完整的使用方式。需要 Node.js 18+，先在项目目录安装一次构建依赖：
+安装后在用户项目目录直接构建：
+
+```powershell
+npx stump_engine-build page.js
+npx stump_engine-build page.js --out-dir dist --minify --open
+```
+
+入口和输出目录都相对命令执行时的当前目录解析，默认输出为 `dist/<入口名>.html`。构建结果是内联 JavaScript 的独立 HTML 文件，生成后不需要 Node.js、端口或常驻服务。页面元信息和程序化构建方式见 [开发与构建](docs/development.md)。
+
+### 在仓库中运行
+
+如果正在修改引擎源码或查看示例，先在仓库安装依赖：
 
 ```powershell
 npm install
 ```
 
-然后通过图形启动器选择任意 `.js` 入口：
+然后可以运行图形启动器、示例构建或开发预览：
 
 ```powershell
 npm run launcher
-```
-
-也可以直接构建示例：
-
-```powershell
 npm run gallery
 npm run hello
-```
-
-构建结果位于 `dist/`，是一个内联了 JavaScript 的独立 HTML 文件。生成后不需要 Node.js、端口或常驻服务；直接双击即可运行。更完整的构建命令和页面元信息说明见 [开发与构建](docs/development.md)。
-
-### 作为源码库使用
-
-当前可以直接导入仓库中的 `engine/index.js` 和 `stdlib/index.js`。浏览器不会原生解析 npm 风格的裸模块名，因此把库接入已有网页时，需要由你的构建工具打包，或者先由 `tools/build-html.mjs` 生成独立 HTML。
-
-目前还不能这样安装：
-
-```text
-npm install stump_engine
-```
-
-包名、导出入口、构建产物和类型声明尚未定稿。在确定这些公共接口之前，文档不会提前承诺安装方式。
-
-### 运行仓库中的示例
-
-开发时如果希望修改源码后直接刷新，可以启动本地预览服务：
-
-```powershell
 npm run dev
 ```
 
@@ -92,7 +100,7 @@ npm run dev
 - **组件是对象。** 大部分普通属性保存更新函数，例如 `a.x` 是函数，`a.x()` 才求值；`onClick` 等事件属性直接保存原始回调。
 - **没有内建组件树。** 每个可渲染组件使用全局 `x()`、`y()`、`w()`、`h()`。定位关系通过公式表达，例如“在另一个组件右边 16px”，而不是父节点内的局部布局规则。
 - **公式自动追踪依赖。** 公式读取过的属性会记录为依赖；其中任意属性变化后，下一次读取或渲染才重新计算。求值过程必须保持纯净。
-- **界面由状态推导。** 事件只修改状态，文字、颜色、位置和显隐由读取状态的更新函数自动推出。`Style`、`Group` 和普通 JavaScript 类负责复用，不建立 DOM 父子结构。
+- **界面可以由状态推导。** 共同变化或需要继续保持响应的内容，通常由状态和更新函数推出；局部的、一次性的变化也可以在事件处理器里直接修改组件属性。`Style`、`Group` 和普通 JavaScript 类负责复用，不建立 DOM 父子结构。
 
 更完整的概念说明、标准库和复制机制见 [核心模型与 API](docs/reference.md)；面向写页面的方法见 [界面写法指南](docs/guide.md)。
 
