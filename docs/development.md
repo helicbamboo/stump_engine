@@ -4,7 +4,7 @@
 
 ## 作为 npm 包使用
 
-仓库已经具备 npm 包所需的公开入口和打包配置，但尚未发布到 npm registry。可以先在本仓库执行 `npm pack`，再在用户项目中安装生成的 `stump_engine-0.1.4.tgz`。
+包已经发布到 npm registry，用户项目可以直接执行 `npm install stump_engine`。如果需要测试本地尚未发布的修改，可以先在本仓库执行 `npm pack`，再在用户项目中安装生成的 `stump_engine-0.1.4.tgz`。
 
 公开入口如下：
 
