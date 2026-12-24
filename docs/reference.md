@@ -285,7 +285,15 @@ setStyleWhen(
 
 ## 组合容器与整组显隐
 
-`Group` 是标准库提供的普通类，不是组件，也没有坐标或尺寸。用户组合类仍在构造末尾创建 `this.group = new Group(this)`；创建时它会自动扫描这个对象里的直属组件，以及已经带有 `.group` 的嵌套组合：
+`Group` 是标准库提供的普通类，不是组件，也没有坐标或尺寸。它的宿主不要求是用户定义的类；也可以把独立组件放进普通对象，或者使用空对象后手动加入成员：
+
+```js
+const group = new Group({ boxA, boxB });
+const groupAdded = new Group({});
+groupAdded.add(boxC, boxD);
+```
+
+用户组合类仍在构造末尾创建 `this.group = new Group(this)`；创建时它会自动扫描这个对象里的直属组件，以及已经带有 `.group` 的嵌套组合：
 
 ```js
 import { Box } from 'stump_engine';
@@ -309,6 +317,26 @@ setVisibleWhen(login.group, () => mode.isLogin());
 `setVisibleWhen(group, condition)` 只叠加上一层组合显隐条件，不会改写组件自己的 `visible` 公式。组件自身的 `visible` 返回 `false`，或它所属的任意组合当前不可见时，它的 `visible` 都返回 `false`；组合重新可见后，组件恢复原来的公式结果。父组合、子组合和共享同一个组件的多个独立组合按“全部可见才可见”叠加。
 
 组在构造后新增成员时，可以调用 `group.add(...members)`；直接把新成员赋到对象属性上再调用 `group.refresh()` 重新扫描也可以。`add()` 接收组件、组合或包含它们的数组和普通对象，重复成员会去重。`setStackX()`、`setStackY()` 的返回值也属于组合成员，隐藏组合时它和布局成员的可见性会一起变化。
+
+需要连续创建一组尚未持有引用的独立组件时，可以使用收集区间：
+
+```js
+const groupHome = new Group({});
+groupHome.startCollect();
+
+// 这里新建的组件自动加入 groupHome
+
+const groupDecks = new Group({});
+groupDecks.startCollect();
+
+// groupHome 的收集已经结束；这里新建的组件加入 groupDecks
+
+groupDecks.endCollect();
+```
+
+同一时刻只有一个活动收集组。对另一个组调用 `startCollect()` 会先结束上一段收集；最后一段必须用 `endCollect()` 结束，否则收集结束后继续创建的组件仍会被并入。对非活动组调用 `endCollect()` 会报错，没有活动收集时调用则是无操作。
+
+收集按组件创建时间判定归属。引用一个已有组件不会把它加入当前组；`copy()`、`copyMirror()` 等创建出的新组件则属于当前收集组。页面只是把 `Group` 用作页面组的一种用法，并非特殊类型。顶栏、提示层这类跨页共享组件应放在收集区间之外，或者放进独立的共享组。
 
 `Button`、`Field`、`Badge`、`LinkText`、`LinkButton` 已经自带自己的 `.group`。`copyComposite()` 和这些控件的 `.copy()` 会为副本重建独立的组合关系，复制后的显隐条件不会互相牵连。
 

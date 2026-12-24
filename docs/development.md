@@ -4,7 +4,7 @@
 
 ## 作为 npm 包使用
 
-包已经发布到 npm registry，用户项目可以直接执行 `npm install stump_engine`。如果需要测试本地尚未发布的修改，可以先在本仓库执行 `npm pack`，再在用户项目中安装生成的 `stump_engine-0.1.4.tgz`。
+包已经发布到 npm registry，用户项目可以直接执行 `npm install stump_engine`。如果需要测试本地尚未发布的修改，可以先在本仓库执行 `npm pack`，再在用户项目中安装生成的 `stump_engine-0.1.5.tgz`。
 
 公开入口如下：
 
@@ -128,6 +128,6 @@ tests/      运行时、构建产物、标准库和三层架构的自动测试
 
 ## 版本号
 
-项目版本号以 `package.json` 的 `version` 为唯一来源。这里暂不把版本号解释为严格的 SemVer 兼容承诺，而是把最后一位作为构建修订号：每完成一批改动，就按 `0.1.0 -> 0.1.1 -> 0.1.2 -> 0.1.3 -> 0.1.4` 递增。
+项目版本号以 `package.json` 的 `version` 为唯一来源。这里暂不把版本号解释为严格的 SemVer 兼容承诺，而是把最后一位作为构建修订号：每完成一批改动，就按 `0.1.0 -> 0.1.1 -> 0.1.2 -> 0.1.3 -> 0.1.4 -> 0.1.5` 递增。
 
-命令行或启动器生成 HTML 时，会把当前版本写入 `<meta name="generator" content="Stump Engine 0.1.4">`，因此旧产物可以直接看出它对应的引擎版本。
+命令行或启动器生成 HTML 时，会把当前版本写入 `<meta name="generator" content="Stump Engine 0.1.5">`，因此旧产物可以直接看出它对应的引擎版本。

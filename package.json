@@ -1,6 +1,6 @@
 {
   "name": "stump_engine",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "MIT",
   "type": "module",
   "description": "Stump Engine: a reactive, flat-coordinate UI engine with no built-in component tree and JavaScript as its user language.",

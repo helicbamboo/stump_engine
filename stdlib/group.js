@@ -16,6 +16,7 @@ const TARGET_GROUPS = Symbol('stump.targetGroups');
 const TARGET_WRAPPED_SLOTS = Symbol('stump.wrappedGroupSlots');
 
 const conditionVisible = () => true;
+let activeCollector = null;
 
 function groupState(group) {
   const state = group[GROUP_STATE];
@@ -264,6 +265,24 @@ function assertCanRestructure(operation) {
   }
 }
 
+function finishActiveCollector() {
+  if (!activeCollector) {
+    return;
+  }
+
+  const collector = activeCollector;
+  activeCollector = null;
+  const components = [];
+  for (const component of runtime.components) {
+    if (!collector.components.has(component)) {
+      components.push(component);
+    }
+  }
+  if (components.length > 0) {
+    collector.group.add(...components);
+  }
+}
+
 export class Group {
   constructor(root) {
     if (root === null || typeof root !== 'object') {
@@ -307,6 +326,30 @@ export class Group {
     }
     refreshBranch(this);
     runtime.invalidate();
+    return this;
+  }
+
+  startCollect() {
+    assertCanRestructure('Group.startCollect');
+    finishActiveCollector();
+    activeCollector = {
+      group: this,
+      components: new Set(runtime.components),
+    };
+    return this;
+  }
+
+  endCollect() {
+    assertCanRestructure('Group.endCollect');
+    if (!activeCollector) {
+      return this;
+    }
+    if (activeCollector.group !== this) {
+      throw new Error(
+        'Group.endCollect() can only end the active collecting group.',
+      );
+    }
+    finishActiveCollector();
     return this;
   }
 

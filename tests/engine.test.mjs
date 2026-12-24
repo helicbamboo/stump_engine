@@ -1909,6 +1909,123 @@ test('Group controls layout results and members added through refresh or add', (
   }
 });
 
+test('Group startCollect collects new components until another group starts', () => {
+  const before = new Box();
+  const groupFirst = new Group({});
+  const groupSecond = new Group({});
+  const flagFirst = new Box({ shown: true });
+  const flagSecond = new Box({ shown: true });
+  const components = [];
+
+  try {
+    groupFirst.startCollect();
+    const boxFirst = new Box({ w: 40 });
+    const boxMirror = boxFirst.copyMirror();
+    components.push(boxFirst, boxMirror);
+
+    groupSecond.startCollect();
+    const boxSecond = new Box({ w: 60 });
+    boxSecond.x = () => boxFirst.x() + 10;
+    const boxCopy = boxFirst.copy();
+    components.push(boxSecond, boxCopy);
+    groupSecond.endCollect();
+
+    const after = new Box();
+    components.push(after);
+    setVisibleWhen(groupFirst, () => flagFirst.shown());
+    setVisibleWhen(groupSecond, () => flagSecond.shown());
+
+    flagFirst.shown = false;
+    assert.equal(boxFirst.visible(), false);
+    assert.equal(boxMirror.visible(), false);
+    assert.equal(before.visible(), true);
+    assert.equal(boxSecond.visible(), true);
+    assert.equal(boxCopy.visible(), true);
+    assert.equal(after.visible(), true);
+
+    flagFirst.shown = true;
+    flagSecond.shown = false;
+    assert.equal(boxFirst.visible(), true);
+    assert.equal(boxMirror.visible(), true);
+    assert.equal(boxSecond.visible(), false);
+    assert.equal(boxCopy.visible(), false);
+    assert.equal(after.visible(), true);
+
+    flagSecond.shown = true;
+    assert.equal(before.visible(), true);
+    assert.equal(after.visible(), true);
+  } finally {
+    groupSecond.endCollect();
+    cleanup(before, groupFirst, groupSecond, flagFirst, flagSecond, components);
+  }
+});
+
+test('Group startCollect extends ordinary groups and validates collection state', () => {
+  const boxOriginal = new Box();
+  const group = new Group({ boxOriginal });
+  const groupOther = new Group({});
+  const flag = new Box({ shown: true });
+  const components = [boxOriginal];
+
+  try {
+    group.startCollect();
+    const boxCollected = new Box();
+    components.push(boxCollected);
+    group.endCollect();
+
+    setVisibleWhen(group, () => flag.shown());
+    flag.shown = false;
+    assert.equal(boxOriginal.visible(), false);
+    assert.equal(boxCollected.visible(), false);
+    flag.shown = true;
+    assert.equal(boxOriginal.visible(), true);
+    assert.equal(boxCollected.visible(), true);
+
+    assert.equal(group.endCollect(), group);
+
+    groupOther.startCollect();
+    assert.throws(
+      () => group.endCollect(),
+      /active collecting group/,
+    );
+    groupOther.endCollect();
+
+    const writer = new Box();
+    components.push(writer);
+    writer.x = () => {
+      group.startCollect();
+      return 1;
+    };
+    assert.throws(
+      () => writer.x(),
+      (error) =>
+        error instanceof FormulaError &&
+        /startCollect\(\) is not allowed inside an update function/.test(
+          error.message,
+        ),
+    );
+
+    groupOther.startCollect();
+    writer.y = () => {
+      groupOther.endCollect();
+      return 1;
+    };
+    assert.throws(
+      () => writer.y(),
+      (error) =>
+        error instanceof FormulaError &&
+        /endCollect\(\) is not allowed inside an update function/.test(
+          error.message,
+        ),
+    );
+    groupOther.endCollect();
+  } finally {
+    group.endCollect();
+    groupOther.endCollect();
+    cleanup(flag, components);
+  }
+});
+
 test('standard composite widgets expose their own groups after copying', () => {
   const button = new Button('继续');
   const field = new Field('账号');
