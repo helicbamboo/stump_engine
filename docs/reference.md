@@ -150,7 +150,7 @@ class Card {
 }
 ```
 
-页面本身通常不需要类。需要闭包状态、函数和组件数组时，直接使用模块变量、局部变量和普通函数即可，`examples/gallery.js` 采用这种方式。
+页面本身通常不需要类。需要闭包状态、函数和组件数组时，直接使用模块变量、局部变量和普通函数即可，`examples/base64-toolkit.js` 采用这种方式。
 
 ## 默认值、`Component` 与 `create()`
 
@@ -441,19 +441,27 @@ c.x = () => leftOf(a, c, 8);
 d.y = () => below(c, 12);
 ```
 
-标准库也会把同一组定位能力安装为组件方法。每个方法修改当前组件的对应属性后返回当前组件，所以可以继续链式调用；连续定位同一坐标时，后一次调用覆盖前一次：
+标准库也会把同一组定位能力安装为组件方法。每个方法修改当前组件的对应属性后返回当前组件，所以可以直接从创建表达式开始链式调用；方法续行与创建语句保持同一缩进，不再额外缩进。连续定位同一坐标时，后一次调用覆盖前一次：
 
 ```js
-const title = new Label('Rotor', {
+const labelTitle = new Label('Rotor', {
   fontSize: 48,
 })
-  .below(eyebrow, 12)
-  .setStyleWhen(isViewportNarrow, new Style({
-    fontSize: 36,
-  }));
+.below(labelEyebrow, 12);
 ```
 
-定位方法有 `below(reference, gap?)`、`above(reference, gap?)`、`leftOf(reference, gap?)`、`rightOf(reference, gap?)`、`insideLeft(reference, padding?)`、`insideRight(reference, padding?)`、`insideTop(reference, padding?)`、`insideBottom(reference, padding?)`、`centerInX(reference)` 和 `centerInY(reference)`。`gap` 与 `padding` 可以是数值或读取当前值的更新函数，例如 `.below(anchor, getSectionPadding)`。这些方法仍然只是给普通属性写入更新函数，不创建游标、容器或组件树，也没有“上一个组件”。`setStyle(style)` 和 `setStyleWhen(condition, style, styleNormal?)` 是组件自身的样式方法，不依赖标准库。
+组合类本身不是 `Component`，它的链式定位接在主组件上。只需要主组件时，可以直接保存 `.box` 链式调用的结果：
+
+```js
+const boxFriends = new LinkText('朋友', { href: '#friends' })
+.box
+.insideRight(boxHeader, 24)
+.centerInY(boxHeader);
+```
+
+如果之后还需要访问整个组合对象，例如 `friends.label`、`friends.group` 或 `friends.copy()`，就先保存 `new LinkText(...)`，再定位 `friends.box`；不要为了链式调用丢掉后续还要使用的组合对象。
+
+定位方法有 `below(reference, gap?)`、`above(reference, gap?)`、`leftOf(reference, gap?)`、`rightOf(reference, gap?)`、`insideLeft(reference, padding?)`、`insideRight(reference, padding?)`、`insideTop(reference, padding?)`、`insideBottom(reference, padding?)`、`centerInX(reference)` 和 `centerInY(reference)`。`gap` 与 `padding` 可以是数值或读取当前值的更新函数，例如 `.below(anchor, getSectionPadding)`。这些方法仍然只是给普通属性写入更新函数，不创建游标、容器或组件树，也没有“上一个组件”。`setStyle(style)` 可以直接放进创建链；`setStyleWhen(condition, style, styleNormal?)` 也可以作为组件方法调用，但条件差异在写作指南中推荐使用全局 `setStyleWhen(target, condition, ...)` 成组表达。它们都不依赖标准库。
 
 `setStackX(items, options?)` 和 `setStackY(items, options?)` 给一组组件写入普通的位置更新函数，并返回一个只描述这组组件整体几何的 `Style`。它不创建容器、游标或组件树；返回值的 `x()`、`y()`、`w()`、`h()` 可以继续作为外层布局的起点或成员：
 

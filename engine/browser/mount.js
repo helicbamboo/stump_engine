@@ -196,11 +196,21 @@ function nativeTagName(component) {
 }
 
 function setOptionalAttribute(element, name, value) {
-  if (value === null || value === undefined || value === '' || value === false) {
-    element.removeAttribute(name);
+  const nextValue =
+    value === null || value === undefined || value === '' || value === false
+      ? null
+      : value === true
+        ? ''
+        : String(value);
+  if (nextValue === null) {
+    if (element.hasAttribute(name)) {
+      element.removeAttribute(name);
+    }
     return;
   }
-  element.setAttribute(name, value === true ? '' : String(value));
+  if (element.getAttribute(name) !== nextValue) {
+    element.setAttribute(name, nextValue);
+  }
 }
 
 function readRecord(value) {
@@ -495,15 +505,17 @@ function createRenderer(root, stage) {
       }
       nextKeys.add(property);
       const value = normalizeNativeStyleValue(property, rawValue);
-      if (value === '') {
-        entry.element.style.removeProperty(toCssPropertyName(property));
-      } else {
-        entry.element.style.setProperty(
-          toCssPropertyName(property),
-          value,
-        );
+      if (entry.nativeStyles.get(property) !== value) {
+        if (value === '') {
+          entry.element.style.removeProperty(toCssPropertyName(property));
+        } else {
+          entry.element.style.setProperty(
+            toCssPropertyName(property),
+            value,
+          );
+        }
+        entry.nativeStyles.set(property, value);
       }
-      entry.nativeStyles.set(property, value);
     }
 
     for (const property of [...entry.nativeStyles.keys()]) {
@@ -682,8 +694,11 @@ function createRenderer(root, stage) {
 
     const anchorId = current(component, 'anchorId');
     if (anchorId) {
-      element.id = String(anchorId);
-    } else {
+      const nextId = String(anchorId);
+      if (element.id !== nextId) {
+        element.id = nextId;
+      }
+    } else if (element.hasAttribute('id')) {
       element.removeAttribute('id');
     }
     setOptionalAttribute(element, 'role', current(component, 'role'));
@@ -694,8 +709,11 @@ function createRenderer(root, stage) {
     );
     const tabIndex = Math.trunc(number(current(component, 'tabIndex'), -1));
     if (tabIndex >= 0) {
-      element.setAttribute('tabindex', String(tabIndex));
-    } else {
+      const nextTabIndex = String(tabIndex);
+      if (element.getAttribute('tabindex') !== nextTabIndex) {
+        element.setAttribute('tabindex', nextTabIndex);
+      }
+    } else if (element.hasAttribute('tabindex')) {
       element.removeAttribute('tabindex');
     }
   }

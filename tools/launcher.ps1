@@ -562,7 +562,7 @@ if ($SelfTest) {
   $testEntry = if ($env:STUMP_LAUNCHER_TEST_ENTRY) {
     $env:STUMP_LAUNCHER_TEST_ENTRY
   } else {
-    Join-Path $script:ProjectRoot 'examples\hello.js'
+    Join-Path $script:ProjectRoot 'examples\base64-toolkit.js'
   }
   $ok = Build-EntryHtml -EntryPath $testEntry -OpenAfterBuild $false
   if (-not $ok) {

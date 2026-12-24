@@ -4,7 +4,7 @@
 
 ## 作为 npm 包使用
 
-包已经发布到 npm registry，用户项目可以直接执行 `npm install stump_engine`。如果需要测试本地尚未发布的修改，可以先在本仓库执行 `npm pack`，再在用户项目中安装生成的 `stump_engine-0.1.5.tgz`。
+包已经发布到 npm registry，用户项目可以直接执行 `npm install stump_engine`。如果需要测试本地尚未发布的修改，可以先在本仓库执行 `npm pack`，再在用户项目中安装生成的 `stump_engine-0.1.11.tgz`。
 
 公开入口如下：
 
@@ -39,9 +39,9 @@ await buildHtml({
 
 ## 图形启动器
 
-在 Windows 资源管理器中双击项目根目录下的 `run-launcher.cmd`，点击「选择 JS...」选择一个 `.js` 入口，再点击「生成并打开 HTML」。入口可以是项目中的任意用户代码文件，例如 `examples/gallery.js` 或 `examples/hello.js`。启动器会把它导入的引擎和标准库一起打包进自包含的 HTML 文件，按入口文件名保存为 `dist/<入口名>.html`，然后直接用默认浏览器打开它。
+在 Windows 资源管理器中双击项目根目录下的 `run-launcher.cmd`，点击「选择 JS...」选择一个 `.js` 入口，再点击「生成并打开 HTML」。入口可以是项目中的任意用户代码文件，例如公开示例 `examples/base64-toolkit.js`。启动器会把它导入的引擎和标准库一起打包进自包含的 HTML 文件，按入口文件名保存为 `dist/<入口名>.html`，然后直接用默认浏览器打开它。
 
-这个 HTML 通过 `file://` 运行，不需要后端、端口或常驻服务。生成后即使关闭启动器，也可以直接双击 `dist/gallery.html` 或 `dist/hello.html` 查看界面。
+这个 HTML 通过 `file://` 运行，不需要后端、端口或常驻服务。生成后即使关闭启动器，也可以直接双击 `dist/base64-toolkit.html` 查看界面。
 
 首次构建或修改源码后重新生成，需要 Node.js 18+，并在项目目录安装一次构建依赖：
 
@@ -58,16 +58,14 @@ npm run launcher
 ## 命令行
 
 ```powershell
-npm run build          # 生成 gallery 和 hello 两个 HTML
-npm run gallery        # 生成并打开 dist/gallery.html
-npm run hello          # 生成并打开 dist/hello.html
+npm run build          # 生成 dist/base64-toolkit.html
 ```
 
 更底层的构建命令是：
 
 ```powershell
-node tools/build-html.mjs examples/gallery.js --open
-node tools/build-html.mjs examples/hello.js --out-dir dist --minify
+node tools/build-html.mjs examples/base64-toolkit.js --open
+node tools/build-html.mjs examples/base64-toolkit.js --out-dir dist --minify
 node tools/build-html.mjs --help
 ```
 
@@ -85,7 +83,7 @@ node tools/build-html.mjs --help
 npm run dev
 ```
 
-它默认在 `http://127.0.0.1:4173/` 提供 `examples/gallery.js`，只用于开发预览。它不是引擎运行所必需的后端，也不会出现在生成的 HTML 中。
+它默认在 `http://127.0.0.1:4173/` 提供 `examples/base64-toolkit.js`，只用于开发预览。它不是引擎运行所必需的后端，也不会出现在生成的 HTML 中。
 
 ## 测试
 
@@ -128,6 +126,6 @@ tests/      运行时、构建产物、标准库和三层架构的自动测试
 
 ## 版本号
 
-项目版本号以 `package.json` 的 `version` 为唯一来源。这里暂不把版本号解释为严格的 SemVer 兼容承诺，而是把最后一位作为构建修订号：每完成一批改动，就按 `0.1.0 -> 0.1.1 -> 0.1.2 -> 0.1.3 -> 0.1.4 -> 0.1.5` 递增。
+项目版本号以 `package.json` 的 `version` 为唯一来源。这里暂不把版本号解释为严格的 SemVer 兼容承诺，而是把最后一位作为构建修订号：每完成一批改动，就按 `0.1.0 -> 0.1.1 -> 0.1.2 -> 0.1.3 -> 0.1.4 -> 0.1.5 -> 0.1.6 -> 0.1.7 -> 0.1.8 -> 0.1.9 -> 0.1.10 -> 0.1.11` 递增。
 
-命令行或启动器生成 HTML 时，会把当前版本写入 `<meta name="generator" content="Stump Engine 0.1.5">`，因此旧产物可以直接看出它对应的引擎版本。
+命令行或启动器生成 HTML 时，会把当前版本写入 `<meta name="generator" content="Stump Engine 0.1.11">`，因此旧产物可以直接看出它对应的引擎版本。

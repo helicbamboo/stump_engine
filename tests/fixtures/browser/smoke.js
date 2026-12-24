@@ -181,6 +181,31 @@ const boxPageTail = new Box({
   h: 1,
 });
 
+const stateStableFrame = new Box({
+  visible: false,
+  loadCount: 0,
+});
+new Native({
+  anchorId: 'native-stable-frame',
+  tagName: 'iframe',
+  x: 200,
+  y: () => 440 - viewport.scrollY(),
+  w: 120,
+  h: 48,
+  attributes: {
+    title: 'Stable frame',
+    src: 'data:text/html,<p>stable</p>',
+  },
+  styles: {
+    border: '0',
+    background: '#ffffff',
+    borderRadius: '4px',
+  },
+  onLoad() {
+    stateStableFrame.loadCount = stateStableFrame.loadCount() + 1;
+  },
+});
+
 let nativeMountCount = 0;
 let nativeCleanupCount = 0;
 new Native({
@@ -205,6 +230,9 @@ window.__stumpTest = {
   },
   getLifecycle() {
     return { nativeMountCount, nativeCleanupCount };
+  },
+  getStableFrameLoadCount() {
+    return stateStableFrame.loadCount();
   },
   unmount() {
     mountHandle?.unmount();

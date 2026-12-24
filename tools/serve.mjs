@@ -22,7 +22,7 @@ for (const argument of process.argv.slice(2)) {
   }
 }
 
-requestedEntry ||= 'examples/gallery.js';
+requestedEntry ||= 'examples/base64-toolkit.js';
 
 function resolveInsideProject(input) {
   const resolved = path.resolve(projectRoot, input);

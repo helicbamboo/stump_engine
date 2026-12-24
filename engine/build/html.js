@@ -12,12 +12,6 @@ function escapeHtml(value) {
 
 function titleForEntry(entry) {
   const name = path.basename(entry, path.extname(entry));
-  if (name === 'gallery') {
-    return 'Stump Engine - 布局实验台';
-  }
-  if (name === 'hello') {
-    return 'Stump Engine - 最小示例';
-  }
   return `Stump Engine - ${name}`;
 }
 

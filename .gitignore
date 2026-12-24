@@ -14,6 +14,10 @@ npm-debug.log*
 !.env.example
 
 # Personal examples kept out of the public repository
+examples/gallery.js
+examples/gallery.meta.js
+examples/hello.js
+examples/hello.meta.js
 examples/rotor.js
 examples/rotor.meta.js
 examples/login.js

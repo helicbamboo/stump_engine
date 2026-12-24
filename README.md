@@ -4,7 +4,9 @@ Stump Engine 是一个用 JavaScript 直接描述界面的浏览器 UI 引擎。
 
 它可以用两种方式工作：从源码构建单页应用，或者生成一个可独立打开的本地 HTML 文件。
 
-当前版本是 `0.1.5`，仍属于早期原型。它已经能用于个人页面和内部项目，也通过了现代浏览器中的交互与生命周期测试，但还不是可以直接替换生产 UI 框架的成熟版本。项目已经发布到 npm registry，可以直接安装。
+项目介绍页由 Stump 自己写成：<https://helicbamboo.github.io/stump_engine/>。
+
+当前版本是 `0.1.11`，仍属于早期原型。它已经能用于个人页面和内部项目，也通过了现代浏览器中的交互与生命周期测试，但还不是可以直接替换生产 UI 框架的成熟版本。项目已经发布到 npm registry，可以直接安装。
 
 ## 当前适合做什么
 
@@ -21,7 +23,7 @@ Stump Engine 是一个用 JavaScript 直接描述界面的浏览器 UI 引擎。
 
 ```js
 import { Box, mount, viewport } from 'stump_engine';
-import { Label, rightOf } from 'stump_engine/stdlib';
+import { Label } from 'stump_engine/stdlib';
 
 const box = new Box({
   x: () => 10 + 0.1 * viewport.w(),
@@ -31,14 +33,14 @@ const box = new Box({
   background: '#2557d6',
 });
 
-const label = new Label('跟随窗口移动');
-label.x = () => rightOf(box, 16);
-label.y = () => box.y();
+const label = new Label('跟随窗口移动')
+.rightOf(box, 16)
+.insideTop(box);
 
 mount();
 ```
 
-`box.x` 是一个更新函数，`box.x()` 才得到当前数值；`box.x = 10` 会写成恒返回 `10` 的更新函数。上面代码没有选择器、盒模型、局部坐标或组件树，`label` 只依赖 `box` 和窗口宽度。
+`box.x` 是一个更新函数，`box.x()` 才得到当前数值；`box.x = 10` 会写成恒返回 `10` 的更新函数。`.rightOf(box, 16).insideTop(box)` 会在创建文字时直接写入它的定位关系。上面代码没有选择器、盒模型、局部坐标或组件树，`label` 只依赖 `box` 和窗口宽度。
 
 ## 安装与使用
 
@@ -55,7 +57,7 @@ npm install stump_engine
 npm pack
 
 # 在用户项目
-npm install path/to/stump_engine-0.1.5.tgz
+npm install path/to/stump_engine-0.1.11.tgz
 ```
 
 包提供三个公开入口和一个构建命令：
@@ -88,12 +90,12 @@ npm install
 
 ```powershell
 npm run launcher
-npm run gallery
-npm run hello
+npm run build
+npm run build:site
 npm run dev
 ```
 
-默认地址是 `http://127.0.0.1:4173/`。它只用于开发预览，不是运行时依赖。示例代码位于 `examples/`，可以先看 `examples/hello.js`，再看较完整的 `examples/gallery.js` 和 `examples/rotor.js`。
+`npm run build` 会构建 `examples/base64-toolkit.js`，`npm run build:site` 会把项目介绍页和同一个完整示例构建到 `dist/site/`。默认开发地址是 `http://127.0.0.1:4173/`，它只用于开发预览，不是运行时依赖。
 
 ## 核心模型
 
@@ -131,9 +133,10 @@ npm run dev
 engine/     引擎本身：运行时、组件对象模型、浏览器渲染
 stdlib/     标准库：用用户语言 JavaScript 写的布局函数和控件
 examples/   用户应用：直接开始构建界面的普通 JavaScript 代码
+site/       项目介绍页：同样由 Stump 组件和更新函数写成
 docs/       使用指南、核心模型和开发文档
 tools/      本地 HTML 构建命令、图形启动器和可选开发服务器
 tests/      核心、构建产物、标准库和浏览器自动测试
 ```
 
-三层职责保持分离：`engine/` 不导入标准库或用户应用；`stdlib/` 只使用引擎公开接口，不写 DOM 或 CSS；`examples/` 只导入引擎和标准库，直接描述页面。
+三层职责保持分离：`engine/` 不导入标准库或用户应用；`stdlib/` 只使用引擎公开接口，不写 DOM 或 CSS；`examples/` 和 `site/` 只导入引擎和标准库，直接描述页面。

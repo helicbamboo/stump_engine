@@ -33,8 +33,9 @@ const title = new Label('Rotor', {
 .insideLeft(header, 24)
 .centerInY(header);
 
-const friends = new LinkText('朋友', { href: '#friends' });
-friends.box.insideRight(header, 24)
+const boxFriends = new LinkText('朋友', { href: '#friends' })
+.box
+.insideRight(header, 24)
 .centerInY(header);
 
 mount();
@@ -42,15 +43,38 @@ mount();
 
 这里没有“顶栏容器内的局部布局规则”。标题的 `centerInY(header)` 直接读取顶栏的位置和高度，以及标题自己的实际高度；标题字号改变后，居中位置自动跟着改变。创建顶栏只是为了得到一个可引用的定位参考，而不是建立父子布局关系。
 
+## 创建时直接链式
+
+定位方法会修改并返回当前组件，所以关系最好直接从创建表达式开始写：
+
+```js
+const labelTitle = new Label('Rotor', {
+  fontSize: 48,
+})
+.below(labelKicker, 12)
+.setStyle(styleTitle);
+
+const boxFriends = new LinkText('朋友', { href: '#friends' })
+.box
+.insideRight(boxHeader, 24)
+.centerInY(boxHeader);
+```
+
+普通组件直接接定位方法。`Badge`、`LinkText`、`Button` 等组合类本身不是 `Component`，链式定位要接在主组件的 `.box` 上。如果之后只需要使用主组件，就把 `.box` 链式调用的结果保存下来；如果还需要访问整个组合对象，例如 `.label`、`.group` 或 `.copy()`，则先保存组合对象，再定位它的 `.box`。
+
+链式调用换行时，每个方法行与创建语句保持同一缩进，不再相对它额外缩进。单个固定样式可以直接接 `.setStyle(style)`；条件差异仍用全局 `setStyleWhen(target, condition, ...)` 成组表达，不塞进组件创建链。
+
 ## 用关系定位
 
 位置应当尽量写成组件之间的关系，而不是一串像素算术：
 
 ```js
-card.box.x = () => rightOf(sidebar, 24);
-card.box.y = () => below(header, 32);
+const boxCard = new Box({ w: 240, h: 160 })
+.rightOf(sidebar, 24)
+.below(header, 32);
 
-labelInput.insideLeft(panel, 16)
+const labelInput = new Label('账号')
+.insideLeft(panel, 16)
 .centerInY(rowInput);
 
 output.w = () => rightEdge(panel, -1) - output.x();
@@ -100,6 +124,8 @@ setStyleWhen(
 );
 ```
 
+条件样式推荐保持这种全局成组格式，不并入组件创建链。
+
 多个组件需要一起切换时，把目标写成数组。共享的样式集合放进 `Style` 类或其派生类；整组需要一起显示、隐藏时用 `Group + setVisibleWhen`。`Style` 描述一组属性，`Group` 描述一组组件的集体显隐，两者都不是用来承载布局的容器。
 
 连续创建一组独立组件时，可以用 `group.startCollect()` 自动收集之后创建的组件，再用 `group.endCollect()` 结束。调用另一个组的 `startCollect()` 会结束上一段，因此一个 `Group` 也可以直接充当页面组。跨页常驻或共享的组件不要放进任何页面组，或者放进独立的共享组。
@@ -116,7 +142,7 @@ setStyleWhen(
 
 - 同一个组件的创建、定位和样式尽量放在一起；不同组件之间留一个空行，让代码按页面结构阅读，而不是按调用顺序阅读。
 - 对象创建顺序不决定布局顺序，只决定当前位置能否引用到它。可以先写顶栏、主面板这类定位参考，再写依赖它们的内部组件。
-- 链式调用用于连续描述同一个组件的定位关系，例如 `.insideLeft(header, 24).centerInY(header)`；无关的配置仍放在创建选项或独立赋值里。
+- 链式调用从创建表达式直接开始：普通组件直接接定位方法，组合组件从 `.box` 接；续行与创建语句保持同一缩进，不额外缩进。无关的配置仍放在创建选项或独立赋值里。
 - 变量和组件名先说明“它是什么”，再补充修饰词，例如 `boxHeader`、`labelTitle`、`buttonCopyOutput`；普通函数以动词开头，例如 `getPageWidth`、`setVisibleWhen`、`createTabButton`，判断函数使用 `is` 开头。
 
 ## 避免硬翻译原生写法

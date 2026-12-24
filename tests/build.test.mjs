@@ -11,11 +11,11 @@ const projectRoot = path.resolve(fileURLToPath(new URL('../', import.meta.url)))
 
 test('buildHtml emits one self-contained local HTML file', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'stump_engine-build-'));
-  const output = path.join(directory, 'hello.html');
+  const output = path.join(directory, 'base64-toolkit.html');
 
   try {
     const result = await buildHtml({
-      entry: path.join(projectRoot, 'examples/hello.js'),
+      entry: path.join(projectRoot, 'examples/base64-toolkit.js'),
       output,
     });
     const html = await readFile(output, 'utf8');
@@ -24,7 +24,7 @@ test('buildHtml emits one self-contained local HTML file', async () => {
     assert.match(html, /^<!doctype html>/i);
     assert.match(html, /<meta name="generator" content="Stump Engine">/);
     assert.match(html, /<script type="module">/);
-    assert.match(html, /b 的位置始终由 a 推导/);
+    assert.match(html, /粘贴 Base64 或 Data URL/);
     assert.match(html, /stump_engine-style/);
     assert.doesNotMatch(html, /<script[^>]+\bsrc=/i);
     assert.doesNotMatch(html, /<link[^>]+\bhref=/i);
@@ -59,7 +59,7 @@ test('build command records the package version in the generated HTML', async ()
     process.execPath,
     [
       path.join(projectRoot, 'tools/build-html.mjs'),
-      path.join(projectRoot, 'examples/hello.js'),
+      path.join(projectRoot, 'examples/base64-toolkit.js'),
       '--out-dir',
       directory,
     ],
@@ -71,7 +71,10 @@ test('build command records the package version in the generated HTML', async ()
 
   try {
     assert.equal(result.status, 0, result.stderr);
-    const html = await readFile(path.join(directory, 'hello.html'), 'utf8');
+    const html = await readFile(
+      path.join(directory, 'base64-toolkit.html'),
+      'utf8',
+    );
     assert.match(
       html,
       new RegExp(`<meta name="generator" content="Stump Engine ${packageInfo.version}">`),
@@ -88,7 +91,7 @@ test('buildHtml embeds description and an inline SVG favicon', async () => {
 
   try {
     const result = await buildHtml({
-      entry: path.join(projectRoot, 'examples/hello.js'),
+      entry: path.join(projectRoot, 'examples/base64-toolkit.js'),
       output,
       title: '示例页面',
       description: '用于验证页面元信息。',

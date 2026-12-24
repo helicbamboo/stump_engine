@@ -150,21 +150,57 @@ for (const [browserName] of browserTypes) {
       );
 
       const scrollInfo = await page.evaluate(async () => {
+        const frame = document.querySelector('#native-stable-frame');
+        const loadCountBeforeScroll = window.__stumpTest.getStableFrameLoadCount();
+        const mutations = [];
+        const observer = new MutationObserver((records) => {
+          for (const record of records) {
+            if (record.type === 'attributes' && record.attributeName !== 'style') {
+              mutations.push(record.attributeName);
+            }
+          }
+        });
+        observer.observe(frame, { attributes: true });
+        const nativeStyleCalls = [];
+        const originalSetProperty = CSSStyleDeclaration.prototype.setProperty;
+        CSSStyleDeclaration.prototype.setProperty = function setProperty(
+          property,
+          value,
+          priority,
+        ) {
+          if (this === frame.style) {
+            nativeStyleCalls.push([property, value]);
+          }
+          return originalSetProperty.call(this, property, value, priority);
+        };
         const handle = window.__stumpTest.getMount();
         const root = document.querySelector('#stump_engine-root');
         handle.scrollTo('#box-scroll-target', { behavior: 'auto' });
         await Promise.resolve();
         await Promise.resolve();
+        await new Promise(requestAnimationFrame);
+        CSSStyleDeclaration.prototype.setProperty = originalSetProperty;
+        observer.disconnect();
         return {
           scrollTop: root.scrollTop,
           rootTop: root.getBoundingClientRect().top,
           headerTop: document
             .querySelector('#box-header')
             .getBoundingClientRect().top,
+          frameMutations: mutations,
+          frameStyleCalls: nativeStyleCalls,
+          frameLoadCount: window.__stumpTest.getStableFrameLoadCount(),
+          loadCountBeforeScroll,
         };
       });
       assert.ok(scrollInfo.scrollTop > 1000);
       assert.ok(Math.abs(scrollInfo.headerTop - scrollInfo.rootTop) < 1);
+      assert.deepEqual(scrollInfo.frameMutations, []);
+      assert.deepEqual(scrollInfo.frameStyleCalls, []);
+      assert.equal(
+        scrollInfo.frameLoadCount,
+        scrollInfo.loadCountBeforeScroll,
+      );
       await waitForText(
         page,
         '#label-scroll',

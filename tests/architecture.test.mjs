@@ -45,12 +45,36 @@ test('examples are user code: JavaScript only, no HTML or CSS authoring', async 
     .filter((name) => name.endsWith('.js'))
     .sort()
     .map((name) => `examples/${name}`);
-  assert.ok(files.includes('examples/hello.js'));
-  assert.ok(files.includes('examples/gallery.js'));
+  assert.ok(files.includes('examples/base64-toolkit.js'));
   for (const file of files) {
     const text = await source(file);
     assert.doesNotMatch(text, /engine\/(core|browser)/, file);
     assert.doesNotMatch(text, /\bdocument\.|innerHTML|\.style\./, file);
     assert.doesNotMatch(text, /<(div|span|button|input|style|link)\b/i, file);
   }
+});
+
+test('the introduction site is Stump user code, not direct DOM or CSS authoring', async () => {
+  const files = ['site/index.js'];
+  for (const file of files) {
+    const text = await source(file);
+    assert.doesNotMatch(text, /engine\/(core|browser)/, file);
+    assert.doesNotMatch(text, /\bdocument\.|innerHTML|\.style\./, file);
+    assert.doesNotMatch(text, /<(div|span|button|input|style|link)\b/i, file);
+  }
+
+  const site = await source('site/index.js');
+  for (const section of [
+    '安装与运行',
+    '核心模型',
+    '写页面的方式',
+    '最短示例',
+    '工程边界',
+    '文档入口',
+    '现场示例',
+  ]) {
+    assert.ok(site.includes(section), `site should document section: ${section}`);
+  }
+  assert.match(site, /base64-toolkit/);
+  assert.doesNotMatch(site, /examples\/(gallery|hello|rotor|login)/);
 });
