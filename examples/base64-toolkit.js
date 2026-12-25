@@ -580,7 +580,7 @@ function createTabButton(text, isActive, onClick, options = {}) {
   return button;
 }
 
-const boxCanvas = new Box({
+const boxBackground = new Box({
   x: 0,
   y: 0,
   w: () => viewport.w(),

@@ -20,6 +20,8 @@ test('engine core and browser layers never import user code or stdlib', async ()
     'engine/core/primitives.js',
     'engine/browser/mount.js',
     'engine/browser/metrics.js',
+    'engine/browser/inline-text.js',
+    'engine/browser/native-list.js',
   ];
   for (const file of files) {
     const text = await source(file);

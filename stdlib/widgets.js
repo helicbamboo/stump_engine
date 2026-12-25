@@ -1,8 +1,10 @@
 import {
   Box,
+  InlineText,
   Input,
   Link,
   Native,
+  NativeList,
   Style,
   Text,
   applyDefaults,
@@ -75,6 +77,13 @@ function readText(textOrOptions, options) {
   return { ...(textOrOptions || {}) };
 }
 
+function readList(itemsOrOptions, options) {
+  if (Array.isArray(itemsOrOptions)) {
+    return { ...(options || {}), items: itemsOrOptions };
+  }
+  return { ...(itemsOrOptions || {}) };
+}
+
 function readFieldOptions(labelOrOptions, options) {
   if (typeof labelOrOptions === 'string') {
     return { ...options, label: labelOrOptions };
@@ -104,6 +113,52 @@ export class Label extends Text {
       zIndex: 4,
     };
     applyDefaults(this, defaults, opts);
+  }
+}
+
+export class RichText extends InlineText {
+  constructor(textOrOptions = '', options = {}) {
+    super();
+    const opts = readText(textOrOptions, options);
+    applyDefaults(
+      this,
+      {
+        color: theme.colorText,
+        fontFamily: theme.fontText,
+        fontSize: 14,
+        fontWeight: 400,
+        lineHeight: 1.4,
+        letterSpacing: 0,
+        align: 'left',
+        pointerEvents: 'auto',
+        selectable: false,
+        zIndex: 4,
+      },
+      opts,
+    );
+  }
+}
+
+export class List extends NativeList {
+  constructor(itemsOrOptions = [], options = {}) {
+    const opts = readList(itemsOrOptions, options);
+    super();
+    applyDefaults(
+      this,
+      {
+        color: theme.colorText,
+        fontFamily: theme.fontText,
+        fontSize: 14,
+        fontWeight: 400,
+        lineHeight: 1.4,
+        letterSpacing: 0,
+        indent: 24,
+        selectable: true,
+        pointerEvents: 'auto',
+        zIndex: 4,
+      },
+      opts,
+    );
   }
 }
 

@@ -77,11 +77,16 @@ mount();
     );
     await writeFile(
       path.join(userDirectory, 'check-exports.mjs'),
-      `import { Box } from 'stump_engine';
-import { Label } from 'stump_engine/stdlib';
+      `import { Box, InlineText } from 'stump_engine';
+import { Label, RichText } from 'stump_engine/stdlib';
 import { buildHtml } from 'stump_engine/build';
 
-if (typeof Box !== 'function' || typeof Label !== 'function') {
+if (
+  typeof Box !== 'function'
+  || typeof InlineText !== 'function'
+  || typeof Label !== 'function'
+  || typeof RichText !== 'function'
+) {
   throw new Error('component exports are unavailable');
 }
 if (typeof buildHtml !== 'function') {

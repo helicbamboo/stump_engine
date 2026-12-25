@@ -130,6 +130,260 @@ for (const [browserName] of browserTypes) {
     }
   });
 
+  test(`${browserName}: inline rich text is safe, native and participates in layout`, async () => {
+    const { context, page, errors } = await openPage(browsers.get(browserName));
+    try {
+      await page.locator('#rich-text-safe').waitFor({ state: 'visible' });
+      await waitForText(page, '#rich-text-dynamic', 'Count: 0');
+
+      const richInfo = await page.evaluate(() => {
+        const element = document.querySelector('#rich-text-safe');
+        const follower = document.querySelector('#rich-text-follower');
+        const fixed = document.querySelector('#rich-text-fixed');
+        const literal = document.querySelector('#label-literal-markup');
+        const rect = element.getBoundingClientRect();
+        const followerRect = follower.getBoundingClientRect();
+        const bold = element.querySelector('b');
+        return {
+          tags: [...element.querySelectorAll('strong, em, code, u, s, br, b')]
+            .map((node) => node.localName),
+          links: [...element.querySelectorAll('a')].map((node) => ({
+            href: node.getAttribute('href'),
+            target: node.getAttribute('target'),
+            rel: node.getAttribute('rel'),
+            onclick: node.getAttribute('onclick'),
+          })),
+          boldStyle: bold?.getAttribute('style') ?? null,
+          boldMouseOver: bold?.getAttribute('onmouseover') ?? null,
+          forbiddenNodes: element.querySelectorAll('script, img, div').length,
+          stumpChildren: element.querySelectorAll('.stump-node').length,
+          text: element.textContent,
+          width: rect.width,
+          height: rect.height,
+          computedHeight: Number.parseFloat(getComputedStyle(element).height),
+          followerGap: followerRect.top - rect.bottom,
+          fixedWidth: fixed.getBoundingClientRect().width,
+          literalText: literal.textContent,
+          literalStrongCount: literal.querySelectorAll('strong').length,
+        };
+      });
+
+      assert.deepEqual(richInfo.tags, [
+        'strong',
+        'em',
+        'code',
+        'u',
+        's',
+        'br',
+        'b',
+      ]);
+      assert.deepEqual(
+        richInfo.links.map(({ href, target, rel, onclick }) => ({
+          href,
+          target,
+          rel,
+          onclick,
+        })),
+        [
+          {
+            href: 'https://example.com/docs',
+            target: '_blank',
+            rel: 'noopener',
+            onclick: null,
+          },
+          {
+            href: null,
+            target: null,
+            rel: null,
+            onclick: null,
+          },
+        ],
+      );
+      assert.equal(richInfo.boldStyle, null);
+      assert.equal(richInfo.boldMouseOver, null);
+      assert.equal(richInfo.forbiddenNodes, 0);
+      assert.equal(richInfo.stumpChildren, 0);
+      assert.match(richInfo.text, /Unknown container/);
+      assert.match(richInfo.text, /Safe attributes stripped/);
+      assert.doesNotMatch(richInfo.text, /window\.__stumpRichXss/);
+      assert.equal(richInfo.width, 260);
+      assert.ok(richInfo.height > 40);
+      assert.ok(
+        Math.abs(richInfo.height - richInfo.computedHeight) < 0.5,
+      );
+      assert.ok(Math.abs(richInfo.followerGap - 12) < 0.5);
+      assert.equal(richInfo.fixedWidth, 96);
+      assert.equal(richInfo.literalText, '<strong>plain</strong>');
+      assert.equal(richInfo.literalStrongCount, 0);
+
+      await page.locator('#rich-text-safe a').nth(1).click();
+      assert.equal(
+        await page.evaluate(() => window.__stumpRichXss ?? null),
+        null,
+      );
+      await page.locator('#button-counter').click();
+      await waitForText(page, '#rich-text-dynamic', 'Count: 1');
+
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test(`${browserName}: native lists use real browser markers, wrapping and layout`, async () => {
+    const { context, page, errors } = await openPage(browsers.get(browserName));
+    try {
+      await page.locator('#list-unordered').waitFor({ state: 'visible' });
+
+      const readLists = () =>
+        page.evaluate(() => {
+          const unordered = document.querySelector('#list-unordered');
+          const ordered = document.querySelector('#list-ordered');
+          const follower = document.querySelector('#list-follower');
+          const unorderedRect = unordered.getBoundingClientRect();
+          const orderedRect = ordered.getBoundingClientRect();
+          const followerRect = follower.getBoundingClientRect();
+          return {
+            unorderedTag: unordered.tagName,
+            orderedTag: ordered.tagName,
+            unorderedItems: [...unordered.children].map((item) => ({
+              tag: item.tagName,
+              text: item.textContent,
+            })),
+            orderedItems: [...ordered.children].map((item) => ({
+              tag: item.tagName,
+              text: item.textContent,
+            })),
+            unorderedMarker: getComputedStyle(unordered).listStyleType,
+            orderedMarker: getComputedStyle(ordered).listStyleType,
+            orderedStart: ordered.getAttribute('start'),
+            orderedReversed: ordered.hasAttribute('reversed'),
+            unorderedWidth: unorderedRect.width,
+            unorderedHeight: unorderedRect.height,
+            orderedHeight: orderedRect.height,
+            followerGap: followerRect.top - unorderedRect.bottom,
+          };
+        });
+
+      const initial = await readLists();
+      assert.equal(initial.unorderedTag, 'UL');
+      assert.equal(initial.orderedTag, 'OL');
+      assert.deepEqual(
+        initial.unorderedItems,
+        [
+          { tag: 'LI', text: '第一项' },
+          { tag: 'LI', text: '第二项' },
+        ],
+      );
+      assert.equal(initial.orderedItems.length, 3);
+      assert.ok(initial.orderedItems.every((item) => item.tag === 'LI'));
+      assert.notEqual(initial.unorderedMarker, 'none');
+      assert.notEqual(initial.orderedMarker, 'none');
+      assert.equal(initial.orderedStart, '3');
+      assert.equal(initial.orderedReversed, true);
+      assert.ok(initial.unorderedWidth > 0 && initial.unorderedWidth <= 260);
+      assert.ok(initial.unorderedHeight > 0);
+      assert.ok(initial.orderedHeight > 0);
+      assert.ok(Math.abs(initial.followerGap - 12) < 0.5);
+
+      await page.evaluate(() =>
+        window.__stumpTest.setListEntries([
+          '第一项',
+          '第二项',
+          '第三项',
+          '第四项',
+        ]),
+      );
+      await page.waitForFunction(
+        () => document.querySelector('#list-unordered')?.children.length === 4,
+      );
+      const updated = await readLists();
+      assert.ok(updated.unorderedHeight > initial.unorderedHeight);
+      assert.ok(Math.abs(updated.followerGap - 12) < 0.5);
+
+      await page.evaluate(() =>
+        window.__stumpTest.setUnorderedListOrdered(true),
+      );
+      await page.waitForFunction(
+        () => document.querySelector('#list-unordered')?.tagName === 'OL',
+      );
+      const reordered = await readLists();
+      assert.equal(reordered.unorderedTag, 'OL');
+      assert.equal(reordered.unorderedItems.length, 4);
+      assert.ok(Math.abs(reordered.followerGap - 12) < 0.5);
+
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test(`${browserName}: per-side borders inherit, override and clear uniformly`, async () => {
+    const { context, page, errors } = await openPage(browsers.get(browserName));
+    try {
+      const readBorders = (selector) =>
+        page.evaluate((targetSelector) => {
+          const style = getComputedStyle(
+            document.querySelector(targetSelector),
+          );
+          const color = (value) => value.replace(/\s+/g, '');
+          return {
+            topWidth: style.borderTopWidth,
+            rightWidth: style.borderRightWidth,
+            bottomWidth: style.borderBottomWidth,
+            leftWidth: style.borderLeftWidth,
+            topColor: color(style.borderTopColor),
+            rightColor: color(style.borderRightColor),
+            bottomColor: color(style.borderBottomColor),
+            leftColor: color(style.borderLeftColor),
+          };
+        }, selector);
+
+      assert.deepEqual(await readBorders('#box-border-sides'), {
+        topWidth: '3px',
+        rightWidth: '2px',
+        bottomWidth: '4px',
+        leftWidth: '0px',
+        topColor: 'rgb(37,99,235)',
+        rightColor: 'rgb(22,163,74)',
+        bottomColor: 'rgb(220,38,38)',
+        leftColor: 'rgb(17,24,39)',
+      });
+      assert.deepEqual(await readBorders('#input-border-sides'), {
+        topWidth: '3px',
+        rightWidth: '1px',
+        bottomWidth: '1px',
+        leftWidth: '0px',
+        topColor: 'rgb(14,165,233)',
+        rightColor: 'rgb(51,65,85)',
+        bottomColor: 'rgb(51,65,85)',
+        leftColor: 'rgb(51,65,85)',
+      });
+
+      await page.evaluate(() => window.__stumpTest.setBorderMode('fallback'));
+      await page.waitForFunction(
+        () =>
+          getComputedStyle(
+            document.querySelector('#box-border-sides'),
+          ).borderBottomWidth === '2px',
+      );
+      assert.deepEqual(await readBorders('#box-border-sides'), {
+        topWidth: '3px',
+        rightWidth: '2px',
+        bottomWidth: '2px',
+        leftWidth: '0px',
+        topColor: 'rgb(37,99,235)',
+        rightColor: 'rgb(22,163,74)',
+        bottomColor: 'rgb(17,24,39)',
+        leftColor: 'rgb(17,24,39)',
+      });
+
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
   test(`${browserName}: responsive styles, scrolling and remount lifecycle work`, async () => {
     const { context, page, errors } = await openPage(
       browsers.get(browserName),
@@ -151,16 +405,29 @@ for (const [browserName] of browserTypes) {
 
       const scrollInfo = await page.evaluate(async () => {
         const frame = document.querySelector('#native-stable-frame');
+        const target = document.querySelector('#box-scroll-target');
         const loadCountBeforeScroll = window.__stumpTest.getStableFrameLoadCount();
         const mutations = [];
+        const targetStyleMutations = [];
         const observer = new MutationObserver((records) => {
           for (const record of records) {
             if (record.type === 'attributes' && record.attributeName !== 'style') {
               mutations.push(record.attributeName);
             }
+            if (
+              record.type === 'attributes'
+              && record.target === target
+              && record.attributeName === 'style'
+            ) {
+              targetStyleMutations.push(record.oldValue);
+            }
           }
         });
         observer.observe(frame, { attributes: true });
+        observer.observe(target, {
+          attributes: true,
+          attributeOldValue: true,
+        });
         const nativeStyleCalls = [];
         const originalSetProperty = CSSStyleDeclaration.prototype.setProperty;
         CSSStyleDeclaration.prototype.setProperty = function setProperty(
@@ -181,12 +448,18 @@ for (const [browserName] of browserTypes) {
         await new Promise(requestAnimationFrame);
         CSSStyleDeclaration.prototype.setProperty = originalSetProperty;
         observer.disconnect();
+        const targetRect = target.getBoundingClientRect();
         return {
           scrollTop: root.scrollTop,
           rootTop: root.getBoundingClientRect().top,
           headerTop: document
             .querySelector('#box-header')
             .getBoundingClientRect().top,
+          targetParentIsPage: target.parentElement?.classList.contains(
+            'stump-page',
+          ),
+          targetStyleMutations,
+          targetViewportTop: targetRect.top - root.getBoundingClientRect().top,
           frameMutations: mutations,
           frameStyleCalls: nativeStyleCalls,
           frameLoadCount: window.__stumpTest.getStableFrameLoadCount(),
@@ -195,6 +468,14 @@ for (const [browserName] of browserTypes) {
       });
       assert.ok(scrollInfo.scrollTop > 1000);
       assert.ok(Math.abs(scrollInfo.headerTop - scrollInfo.rootTop) < 1);
+      assert.equal(scrollInfo.targetParentIsPage, true);
+      assert.deepEqual(scrollInfo.targetStyleMutations, []);
+      assert.ok(
+        Math.abs(
+          scrollInfo.targetViewportTop
+            - (1400 - scrollInfo.scrollTop),
+        ) < 2,
+      );
       assert.deepEqual(scrollInfo.frameMutations, []);
       assert.deepEqual(scrollInfo.frameStyleCalls, []);
       assert.equal(

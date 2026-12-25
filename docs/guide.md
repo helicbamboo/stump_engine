@@ -84,6 +84,27 @@ output.w = () => rightEdge(panel, -1) - output.x();
 
 面板高度需要由内部内容决定时，也让高度表达边缘关系，例如依赖最后一个组件的底部减去面板顶部。不要重新累加一遍已经用 `below()` 摆放过的间距。只有当公式确实引用自身、但公共偏移可以在代数上消掉时，才需要使用 `fixedPoint()` 明确标出这种循环。
 
+## 列表直接交给浏览器
+
+无编号列表和编号列表不需要用多个 `Label` 加圆点来模拟，直接用标准库的 `List`：
+
+```js
+const checklist = new List(
+  ['确认窗口尺寸', '读取真实排版高度', '继续排列后续组件'],
+  {
+    x: getContentX,
+    y: () => below(intro, 12),
+    maxWidth: getContentWidth,
+    indent: 20,
+  },
+);
+
+const nextLabel = new Label('列表后面的内容')
+.below(checklist, 16);
+```
+
+`List` 渲染真正的 `<ul>` 和 `<li>`，圆点、编号、缩进、换行都使用浏览器原生列表排版。`ordered: true` 改用 `<ol>`，需要时还可设置原生 `start` 和 `reversed`。它不是容器，列表项不会变成 Stump 子组件；`checklist.h()` 会随列表项和换行变化，所以后续组件仍可直接用 `below(checklist, 16)`。
+
 ## 用公式表达状态
 
 事件处理器可以直接修改组件属性，也可以修改状态后让更新函数推导界面。两种写法都是合法的，区别在于改动的含义。

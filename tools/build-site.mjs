@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildHtml } from '../engine/build/html.js';
@@ -66,3 +66,8 @@ const siteResult = await buildHtml({
   version,
 });
 console.log(`Built site: ${siteResult.output} (${Math.ceil(siteResult.bytes / 1024)} KB)`);
+
+const nativeSiteOutput = path.join(outputDirectory, 'native.html');
+assertInsideOutput(nativeSiteOutput);
+await copyFile(path.join(projectRoot, 'site', 'native.html'), nativeSiteOutput);
+console.log(`Copied native comparison: ${nativeSiteOutput}`);

@@ -12,6 +12,8 @@ import {
   InputText,
   Label,
   LinkText,
+  List,
+  RichText,
   isViewportNarrow,
 } from '../../../stdlib/index.js';
 
@@ -24,6 +26,7 @@ stateApp.leaveCount = 0;
 stateApp.focusCount = 0;
 stateApp.blurCount = 0;
 stateApp.clickCount = 0;
+stateApp.borderMode = 'override';
 
 const boxHeader = new Box({
   anchorId: 'box-header',
@@ -157,6 +160,36 @@ const linkDocs = new LinkText('Docs', {
   rel: 'noopener',
 });
 
+const boxBorderSides = new Box({
+  anchorId: 'box-border-sides',
+  x: 590,
+  y: 76,
+  w: 140,
+  h: 48,
+  borderWidth: 2,
+  borderColor: '#111827',
+  borderTopWidth: 3,
+  borderTopColor: '#2563eb',
+  borderRightColor: '#16a34a',
+  borderBottomWidth: () =>
+    stateApp.borderMode() === 'override' ? 4 : undefined,
+  borderBottomColor: () =>
+    stateApp.borderMode() === 'override' ? '#dc2626' : undefined,
+  borderLeftWidth: 0,
+});
+
+const inputBorderSides = new InputText({
+  anchorId: 'input-border-sides',
+  x: 590,
+  y: 140,
+  w: 140,
+  borderWidth: 1,
+  borderColor: '#334155',
+  borderTopWidth: 3,
+  borderTopColor: '#0ea5e9',
+  borderLeftWidth: 0,
+});
+
 const labelScroll = new Label('', {
   anchorId: 'label-scroll',
   x: 24,
@@ -173,6 +206,90 @@ const boxScrollTarget = new Box({
   h: 40,
   background: '#0f766e',
 });
+
+const textRichSafe = new RichText(
+  '<strong>Strong</strong> <em>Emphasis</em> <code>const x = 1;</code> '
+  + '<u>Underline</u> <s>Strike</s><br>'
+  + '<a href="https://example.com/docs" target="_blank" rel="noopener">External</a> '
+  + '<a href="javascript:window.__stumpRichXss=1" onclick="window.__stumpRichXss=2">Unsafe link</a> '
+  + '<script>window.__stumpRichXss=3</script>'
+  + '<div onclick="window.__stumpRichXss=4">Unknown container</div> '
+  + '<img src="https://example.com/blocked.png" onerror="window.__stumpRichXss=5">'
+  + '<b style="color:red" onmouseover="window.__stumpRichXss=6">Safe attributes stripped</b>',
+  {
+    anchorId: 'rich-text-safe',
+    x: 24,
+    y: 440,
+    maxWidth: 260,
+  },
+);
+
+const boxRichFollower = new Box({
+  anchorId: 'rich-text-follower',
+  x: 24,
+  w: 100,
+  h: 20,
+  background: '#0f766e',
+}).below(textRichSafe, 12);
+
+const textRichDynamic = new RichText('', {
+  anchorId: 'rich-text-dynamic',
+  x: 320,
+  y: 440,
+  maxWidth: 180,
+});
+textRichDynamic.text = () => `<strong>Count:</strong> ${stateApp.count()}`;
+
+const textRichFixed = new RichText('fixed', {
+  anchorId: 'rich-text-fixed',
+  x: 320,
+  y: 500,
+  w: 96,
+});
+
+const labelLiteralMarkup = new Label('<strong>plain</strong>', {
+  anchorId: 'label-literal-markup',
+  x: 320,
+  y: 540,
+});
+
+const stateList = new Box({
+  visible: false,
+  entries: ['第一项', '第二项'],
+});
+
+const listUnordered = new List({
+  anchorId: 'list-unordered',
+  items: () => stateList.entries(),
+  x: 24,
+  y: 820,
+  maxWidth: 260,
+});
+
+const listOrdered = new List(
+  [
+    '调查并确认问题',
+    '检查浏览器原生的编号、缩进和自动换行是否都由浏览器负责',
+    '根据列表实际高度继续排列后续组件',
+  ],
+  {
+    anchorId: 'list-ordered',
+    x: 320,
+    y: 820,
+    maxWidth: 260,
+    ordered: true,
+    start: 3,
+    reversed: true,
+  },
+);
+
+const boxListFollower = new Box({
+  anchorId: 'list-follower',
+  x: 24,
+  w: 120,
+  h: 20,
+  background: '#0f766e',
+}).below(listUnordered, 12);
 
 const boxPageTail = new Box({
   x: 0,
@@ -241,5 +358,14 @@ window.__stumpTest = {
   remount() {
     mountHandle = mount({ scroll: true });
     return mountHandle;
+  },
+  setBorderMode(mode) {
+    stateApp.borderMode = String(mode);
+  },
+  setListEntries(entries) {
+    stateList.entries = entries;
+  },
+  setUnorderedListOrdered(value) {
+    listUnordered.ordered = Boolean(value);
   },
 };

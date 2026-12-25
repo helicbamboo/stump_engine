@@ -90,6 +90,25 @@ origin.x = 100; // title.x() 自动得到 116
 
 像 `origin` 这样的定位组件可以由页面直接创建，也可以由某个用户类实例持有。没有隐藏的坐标系或父节点自动移动规则。
 
+## 四边边框
+
+`Box`（以及继承它的 `Link`、`Panel` 等组件）和 `Input` 用 `borderWidth`、`borderColor` 表示四边的统一默认值。需要单独调整某一边时，使用对应的宽度或颜色属性；未写的边继续采用统一值，宽度为 `0` 则明确隐藏该边：
+
+```js
+const header = new Box({
+  w: () => viewport.w(),
+  h: 58,
+  borderWidth: 1,
+  borderColor: '#d5dfdb',
+  borderBottomWidth: 2,
+  borderLeftWidth: 0,
+});
+
+header.borderBottomColor = () => (header.active() ? '#b0472a' : '#d5dfdb');
+```
+
+四边属性分别为 `borderTopWidth`、`borderRightWidth`、`borderBottomWidth`、`borderLeftWidth`，以及对应的 `borderTopColor`、`borderRightColor`、`borderBottomColor`、`borderLeftColor`。它们都是普通组件属性，可以保存更新函数，也可以由 `Style`、`setStyle()` 或 `setStyleWhen()` 设置。单边值为 `undefined`、`null` 或空字符串时回退到统一边框值。
+
 ## 单一组件与组合对象
 
 单一组件类型可以继承基础组件，例如标准库的 `Label extends Text`、`Panel extends Box`、`InputText extends Input`。
@@ -397,6 +416,46 @@ const next = new Label({
 
 浏览器端使用真实 DOM 排版读取折行后的尺寸，因此 `below(description, 8)` 读取 `description.h()` 时能得到当前自动换行高度。`whiteSpace: 'pre'` 可以关闭自动换行，`overflowWrap` 可以覆盖长单词的断开方式。没有 DOM 的 Node 环境使用近似字宽估算，只用于运行时和布局逻辑测试。
 
+### 行内富文本
+
+一个段落里需要局部加粗、代码样式或链接时，使用引擎的 `InlineText`，日常则使用带标准库主题默认值的 `RichText`。它仍然只是一个叶组件，有自己的全局位置和宽高，不会为每段文字创建 Stump 子组件：
+
+```js
+const textIntro = new RichText(
+  'Stump 用 <code>JavaScript</code> 描述界面，详见 <a href="#model">核心模型</a>。',
+  { maxWidth: () => boxArticle.w() },
+).below(textTitle, 12);
+```
+
+`text` 仍然保存用户写下的字符串。浏览器端直接使用浏览器原生的 HTML 解析器识别常见行内标记，再只复制允许的节点，因此实体、嵌套和常见 HTML 书写习惯都由浏览器处理。允许 `strong`、`b`、`em`、`i`、`code`、`u`、`s`、`a` 和 `br`；`a` 只接受经过筛选的 `href`、`target`、`rel`。链接允许相对地址、页内 `#`、`http:`、`https:`、`mailto:` 和 `tel:`，拒绝 `javascript:`、`data:`、`vbscript:` 及协议相对地址。
+
+未知容器只去掉外壳并保留其中的文字；`script`、`style`、图片、表单控件、嵌入内容等整段忽略。元素上的事件属性、内联样式和其他未知属性都不会保留。它不是任意 HTML 容器，不执行脚本，也不提供自定义标签或 CSS。普通 `Text` 和 `Label` 仍然按字面显示标签。
+
+`RichText` 与 `Text` 共用同一套浏览器排版测量，`maxWidth`、固定 `w`、自动换行和 `below()` 的语义相同。渲染节点和测量探针使用同一套白名单构造规则，所以换行高度与页面上的实际高度一致。引擎的 `InlineText` 使用 16px 默认字号；标准库 `RichText` 使用主题字体、14px 字号和 1.4 行高，并允许其中的链接接收点击。Node 环境只对白名单文本做粗略估算，用于运行时测试。
+
+### 原生列表
+
+需要圆点列表或编号列表时，使用引擎的 `NativeList`，日常使用带标准库主题默认值的 `List`。它们仍然只是一个叶组件，有自己的全局位置和宽高；浏览器负责生成列表标记、缩进和自动换行，不会为每个列表项创建 Stump 子组件：
+
+```js
+const listBoundary = new List(
+  ['第一条说明', '第二条说明', '一段较长时会自动换行的说明'],
+  {
+    x: getContentX,
+    y: () => below(labelLead, 12),
+    maxWidth: getContentWidth,
+    indent: 20,
+  },
+);
+
+const labelAfter = new Label('列表之后')
+.below(listBoundary, 16);
+```
+
+`List` 默认生成原生 `<ul>` 和 `<li>`。`ordered: true` 改为 `<ol>`，`start` 和 `reversed` 对应浏览器原生编号属性；`indent` 设置列表左侧缩进。`items` 可以是静态数组，也可以是读取状态的更新函数；修改它以后，浏览器内容和组件宽度、高度会一起更新。`NativeList` 同样支持 `styles` 和 `attributes` 覆盖原生样式和属性。
+
+列表项会继承组件上的字体、字号、行高、颜色与换行属性，`whiteSpace` 和 `overflowWrap` 的语义与 `Text` 一致。浏览器端直接使用真实 `<ul>` / `<ol>` 探针测量折行后的尺寸，因此 `below(listBoundary, 16)` 会根据整个列表的实际高度定位；Node 环境只提供近似估算，用于运行时测试。`List` 不是容器，不会建立 Stump 组件树，也不会把 `<li>` 变成可定位的 Stump 组件。
+
 ## 原生 DOM 组件
 
 `Native` 是由 Stump 定位、内部交给浏览器或第三方代码管理的叶组件。`tagName` 决定引擎用 `document.createElement()` 创建的节点，默认是 `'div'`。引擎只设置 `x`、`y`、`w`、`h`、显隐等公共外框属性，不接管节点内部：
@@ -524,7 +583,7 @@ const panel = new Box({
 
 控件：
 
-- `Label`、`Panel`、`InputText`：分别继承 `Text`、`Box`、`Input` 的单一组件。
+- `Label`、`RichText`、`List`、`Panel`、`InputText`：分别继承 `Text`、`InlineText`、`NativeList`、`Box`、`Input` 的单一组件。
 - `Field`：普通组合类，`.box`（也写作 `.input`）是输入框，`.label` 是标签；标签决定整体顶部位置，输入框默认位于标签下方 8px，`.group` 管理整组显隐。
 - `Badge`：普通组合类，持有 `.box`、`.label` 和 `.group`。
 - `Button`：普通组合类，`.box` 是原生 `<button>` 组件并保存事件和交互状态，`.label` 保存文字，`.group` 管理整组显隐。
@@ -575,7 +634,9 @@ const mounted = mount({ scroll: true });
 mounted.scrollTo('projects', { behavior: 'auto' });
 ```
 
-`anchorId` 会渲染为 DOM `id`，普通 `href="#projects"` 链接可以直接触发根容器滚动。带哈希打开页面时，引擎也会在挂载后自动定位到对应锚点。`mounted.scrollTo()` 接受数字、`'#id'`、`'id'` 或组件对象；`behavior` 默认是 `'smooth'`，传 `'auto'` 可立即定位。渲染器仍使用浏览器原生滚动容器、滚动条和惯性；它只把依赖 `viewport.scrollY()` 的组件记为滚动帧更新对象，并在 `scrollY = 0` 的布局状态计算页面高度。
+`anchorId` 会渲染为 DOM `id`，普通 `href="#projects"` 链接可以直接触发根容器滚动。带哈希打开页面时，引擎也会在挂载后自动定位到对应锚点。`mounted.scrollTo()` 接受数字、`'#id'`、`'id'` 或组件对象；`behavior` 默认是 `'smooth'`，传 `'auto'` 可立即定位。滚动条和惯性仍由浏览器提供，并在 `scrollY = 0` 的布局状态计算页面高度。
+
+启用滚动后，引擎会区分两类依赖 `viewport.scrollY()` 的写法。像 `y: () => 800 - viewport.scrollY()` 这样只把文档坐标换算成窗口坐标、且其他属性不随滚动变化的普通内容，会交给浏览器原生滚动层整体移动，滚动期间不再逐个组件求值或改写样式。不依赖滚动的固定内容，以及位置带有视差系数、或文字等属性本身也随滚动变化的内容，会留在视口槽位中并按滚动帧更新。
 
 ## 复制组件
 
@@ -763,7 +824,7 @@ snapshot.x(); // 12，不影响 a
 - `formula(recipe)`：为一类依赖当前组件自身的公式保存可重建的配方。
 - `copyObject(source, factory?)`：复制普通组合对象及其组件图，保持共享引用与循环引用，并把组合内部的组件引用改接到新副本；传入组件时转调该组件的 `.copy(factory?)`。
 - `fixedPoint(initial, recipe)`：为显式标记的自引用公式求取自洽结果；普通循环仍然报错。
-- `Box`、`Text`、`Input`、`Link`、`Native`：基础渲染组件；`Native` 用 `tagName` 创建任意 HTML 元素，并通过 `onMount(element)` 把节点内部交给原生代码管理。
+- `Box`、`Text`、`InlineText`、`Input`、`Link`、`Native`、`NativeList`：基础渲染组件；`InlineText` 用浏览器原生 HTML 解析器处理白名单行内标记，`Native` 用 `tagName` 创建任意 HTML 元素，并通过 `onMount(element)` 把节点内部交给原生代码管理，`NativeList` 用真实的 `<ul>` / `<ol>` 和 `<li>` 表示原生列表。
 - `Form`：管理独立输入框和提交按钮在浏览器中的表单归属；不是组件，不建立组件树，也不销毁控件。
 - `viewport`：响应式可视区对象，包含更新函数属性 `w`、`h` 和当前滚动偏移 `scrollY`。窗口坐标下，固定元素不依赖 `scrollY`，页面内容通常写成 `() => 文档坐标 - viewport.scrollY()`。
 - `mount(options?)`：注入引擎样式、创建根节点并开始渲染。`mount({ scroll: true })` 启用根容器的原生滚动，并返回带 `root`、`render()`、`scrollTo()` 和 `unmount()` 的挂载句柄。
@@ -771,4 +832,4 @@ snapshot.x(); // 12，不影响 a
 
 ## 当前边界
 
-这是一个用于验证设计思想的可用原型，不是生产 UI 框架。现有测试已在 Chromium、Firefox 和 WebKit 中打开真实 HTML 产物，验证公式、键盘交互、表单、响应式样式、滚动和挂载生命周期；规模基准也可重复观察大量组件下的表现。这些结果提高了常见页面场景的可靠性证据，但还不足以覆盖所有生产环境。它目前只面向浏览器，每个页面使用一个全局运行时和一个挂载点；渲染按 revision 合并更新并同步 DOM 属性，没有虚拟 DOM；`Native` 只能创建由引擎拥有的叶节点，尚不能接管已有 DOM，也不能把整棵 Stump 页面作为原生页面中的局部区域嵌入；文字宽度和自动换行由浏览器真实排版测量，Node 测试环境使用近似估算；支持页面层滚动，但尚不包含裁剪、嵌套滚动容器、拖拽排序、可访问性自动审计或热重载。用户语言直接采用 JavaScript ES Module，因此没有另一套解析器、编译器或语法转换层。
+这是一个用于验证设计思想的可用原型，不是生产 UI 框架。现有测试已在 Chromium、Firefox 和 WebKit 中打开真实 HTML 产物，验证公式、键盘交互、表单、响应式样式、滚动和挂载生命周期；规模基准也可重复观察大量组件下的表现。这些结果提高了常见页面场景的可靠性证据，但还不足以覆盖所有生产环境。它目前只面向浏览器，每个页面使用一个全局运行时和一个挂载点；渲染按 revision 合并更新并同步 DOM 属性，没有虚拟 DOM；`Native` 只能创建由引擎拥有的叶节点，尚不能接管已有 DOM，也不能把整棵 Stump 页面作为原生页面中的局部区域嵌入；`InlineText` 和 `RichText` 只支持白名单行内标记，不接受任意 HTML；文字宽度和自动换行由浏览器真实排版测量，Node 测试环境使用近似估算；支持页面层滚动，但尚不包含裁剪、嵌套滚动容器、拖拽排序、可访问性自动审计或热重载。用户语言直接采用 JavaScript ES Module，因此没有另一套解析器、编译器或语法转换层。

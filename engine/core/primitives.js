@@ -60,17 +60,24 @@ export class Text extends Component {
 
   constructor(options = {}) {
     super();
+    const measurementOptions = {
+      richText: new.target?.richText === true,
+    };
     const measuredWidth = formula((self) => {
-      const naturalWidth = runtime.measureText(self.text(), {
-        fontSize: self.fontSize(),
-        fontFamily: self.fontFamily(),
-        fontWeight: self.fontWeight(),
-        fontStyle: self.fontStyle(),
-        lineHeight: self.lineHeight(),
-        letterSpacing: self.letterSpacing(),
-        whiteSpace: self.whiteSpace(),
-        overflowWrap: self.overflowWrap(),
-      }).width;
+      const naturalWidth = runtime.measureText(
+        self.text(),
+        {
+          fontSize: self.fontSize(),
+          fontFamily: self.fontFamily(),
+          fontWeight: self.fontWeight(),
+          fontStyle: self.fontStyle(),
+          lineHeight: self.lineHeight(),
+          letterSpacing: self.letterSpacing(),
+          whiteSpace: self.whiteSpace(),
+          overflowWrap: self.overflowWrap(),
+        },
+        measurementOptions,
+      ).width;
       if (
         self.maxWidth() === null ||
         self.maxWidth() === undefined ||
@@ -85,17 +92,21 @@ export class Text extends Component {
     });
     const measuredHeight = formula(
       (self) =>
-        runtime.measureText(self.text(), {
-          fontSize: self.fontSize(),
-          fontFamily: self.fontFamily(),
-          fontWeight: self.fontWeight(),
-          fontStyle: self.fontStyle(),
-          lineHeight: self.lineHeight(),
-          letterSpacing: self.letterSpacing(),
-          whiteSpace: self.whiteSpace(),
-          overflowWrap: self.overflowWrap(),
-          wrapWidth: self.w(),
-        }).height,
+        runtime.measureText(
+          self.text(),
+          {
+            fontSize: self.fontSize(),
+            fontFamily: self.fontFamily(),
+            fontWeight: self.fontWeight(),
+            fontStyle: self.fontStyle(),
+            lineHeight: self.lineHeight(),
+            letterSpacing: self.letterSpacing(),
+            whiteSpace: self.whiteSpace(),
+            overflowWrap: self.overflowWrap(),
+            wrapWidth: self.w(),
+          },
+          measurementOptions,
+        ).height,
     );
     applyDefaults(
       this,
@@ -120,6 +131,11 @@ export class Text extends Component {
       options,
     );
   }
+}
+
+export class InlineText extends Text {
+  static renderKind = 'richText';
+  static richText = true;
 }
 
 export class Input extends Component {
@@ -267,6 +283,100 @@ export class Native extends Component {
 
   copySelection() {
     return runNativeCommand(this, 'copySelection') === true;
+  }
+}
+
+export function resolveNativeListStyles(self) {
+  const extra = self.styles();
+  const styles =
+    extra && typeof extra === 'object' && !Array.isArray(extra)
+      ? extra
+      : {};
+  return {
+    margin: '0',
+    padding: '0',
+    paddingInlineStart: `${Math.max(0, Number(self.indent()) || 0)}px`,
+    boxSizing: 'border-box',
+    color: self.color(),
+    fontFamily: self.fontFamily(),
+    fontSize: `${Math.max(0, Number(self.fontSize()) || 0)}px`,
+    fontWeight: self.fontWeight(),
+    fontStyle: self.fontStyle(),
+    lineHeight: Number(self.lineHeight()),
+    letterSpacing: `${Number(self.letterSpacing()) || 0}px`,
+    textAlign: self.align(),
+    whiteSpace: self.whiteSpace(),
+    overflowWrap: self.overflowWrap(),
+    userSelect: self.selectable() === true ? 'text' : 'none',
+    ...styles,
+  };
+}
+
+export class NativeList extends Native {
+  static renderKind = 'nativeList';
+
+  constructor(options = {}) {
+    const { tagName: _ignoredTagName, ...listOptions } = options || {};
+    super({ ...listOptions, tagName: 'ul' });
+
+    const measuredWidth = formula((self) => {
+      const natural = runtime.measureList(
+        self.items(),
+        resolveNativeListStyles(self),
+        { ordered: self.ordered() },
+      ).width;
+      const maxWidth = self.maxWidth();
+      if (maxWidth === null || maxWidth === undefined || maxWidth === '') {
+        return natural;
+      }
+      const limit = Number(maxWidth);
+      return Number.isFinite(limit)
+        ? Math.min(natural, Math.max(0, limit))
+        : natural;
+    });
+    const measuredHeight = formula((self) =>
+      runtime.measureList(
+        self.items(),
+        resolveNativeListStyles(self),
+        {
+          ordered: self.ordered(),
+          wrapWidth: self.w(),
+        },
+      ).height,
+    );
+
+    applyDefaults(
+      this,
+      {
+        items: [],
+        ordered: false,
+        start: null,
+        reversed: false,
+        indent: 24,
+        color: '#111827',
+        fontFamily:
+          '"Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+        fontSize: 16,
+        fontWeight: 400,
+        fontStyle: 'normal',
+        lineHeight: 1.35,
+        letterSpacing: 0,
+        align: 'left',
+        whiteSpace: 'pre-wrap',
+        overflowWrap: 'anywhere',
+        selectable: false,
+        maxWidth: null,
+        w: measuredWidth,
+        h: measuredHeight,
+      },
+      listOptions,
+    );
+  }
+
+  setText() {
+    throw new TypeError(
+      'NativeList text is controlled by its items property.',
+    );
   }
 }
 

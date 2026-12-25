@@ -2,10 +2,13 @@ import { getInternal } from '../core/component.js';
 import { forEachForm } from '../core/forms.js';
 import {
   bindNativeExecutor,
+  resolveNativeListStyles,
   setViewportScrollY,
   viewport,
 } from '../core/primitives.js';
 import { runtime } from '../core/runtime.js';
+import { setInlineHtml } from './inline-text.js';
+import { listTagName, setNativeListItems } from './native-list.js';
 import { installBrowserMetrics } from './metrics.js';
 
 const STYLE_ID = 'stump_engine-style';
@@ -45,15 +48,26 @@ html, body {
   top: 0;
   width: 100%;
   height: 100%;
+  z-index: 2147483647;
 }
 .stump-page {
   position: absolute;
   top: 0;
   left: 0;
-  width: 1px;
+  width: 100%;
   height: 0;
-  visibility: hidden;
   pointer-events: none;
+}
+.stump-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.stump-slot-viewport {
+  position: sticky;
 }
 .stump-node {
   position: absolute;
@@ -157,9 +171,11 @@ const RENDERABLE = new Set([
   'box',
   'link',
   'text',
+  'richText',
   'input',
   'button',
   'native',
+  'nativeList',
 ]);
 let activeMount = null;
 
@@ -181,6 +197,37 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+const BORDER_SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+
+function hasBorderOverride(value) {
+  return value !== undefined && value !== null && value !== '';
+}
+
+function applyBorders(component, entry, fallbackColor) {
+  const uniformWidth = Math.max(
+    0,
+    number(current(component, 'borderWidth')),
+  );
+  const uniformColor = String(
+    current(component, 'borderColor') ?? fallbackColor,
+  );
+
+  setInlineStyle(entry, 'borderStyle', 'solid');
+  for (const side of BORDER_SIDES) {
+    const sideWidth = current(component, `border${side}Width`);
+    const sideColor = current(component, `border${side}Color`);
+    const resolvedWidth = hasBorderOverride(sideWidth)
+      ? Math.max(0, number(sideWidth, uniformWidth))
+      : uniformWidth;
+    const resolvedColor = hasBorderOverride(sideColor)
+      ? String(sideColor)
+      : uniformColor;
+
+    setInlineStyle(entry, `border${side}Width`, px(resolvedWidth));
+    setInlineStyle(entry, `border${side}Color`, resolvedColor);
+  }
+}
+
 function nativeTagName(component) {
   const value = current(component, 'tagName');
   if (typeof value !== 'string') {
@@ -193,6 +240,10 @@ function nativeTagName(component) {
     );
   }
   return tagName.toLowerCase();
+}
+
+function nativeListTagName(component) {
+  return listTagName(Boolean(current(component, 'ordered')));
 }
 
 function setOptionalAttribute(element, name, value) {
@@ -355,7 +406,7 @@ function setInlineStyleProperty(entry, property, value) {
   entry.element.style.setProperty(key, next);
 }
 
-function createRenderer(root, stage) {
+function createRenderer(root, stage, page, { scroll = false } = {}) {
   const entries = new Map();
   const formEntries = new Map();
   const componentByElement = new WeakMap();
@@ -399,7 +450,7 @@ function createRenderer(root, stage) {
     }
     const capture = CAPTURE_EVENTS.has(type);
     const listener = createDelegatedHandler(type, capture);
-    stage.addEventListener(type, listener, capture);
+    root.addEventListener(type, listener, capture);
     delegatedListeners.push([type, listener, capture]);
   }
 
@@ -416,12 +467,15 @@ function createRenderer(root, stage) {
     } else if (kind === 'link') {
       element = document.createElement('a');
       element.className = 'stump-node stump-link';
-    } else if (kind === 'text') {
+    } else if (kind === 'text' || kind === 'richText') {
       element = document.createElement('div');
       element.className = 'stump-node stump-text';
     } else if (kind === 'native') {
       element = document.createElement(tagName);
       element.className = 'stump-node stump-native';
+    } else if (kind === 'nativeList') {
+      element = document.createElement(tagName);
+      element.className = 'stump-node stump-native stump-list';
     } else {
       element = document.createElement('div');
       element.className = 'stump-node stump-box';
@@ -434,7 +488,6 @@ function createRenderer(root, stage) {
       element.addEventListener(type, handleDirectPointerEvent);
     }
 
-    stage.appendChild(element);
     const entry = {
       element,
       kind,
@@ -446,8 +499,20 @@ function createRenderer(root, stage) {
       nativeAttributes: new Set(),
       nativeStyles: new Map(),
       nativeOptionsSignature: null,
+      nativeListSignature: null,
+      textSource: null,
       scrollDependencyRevision: -1,
+      scrollMode: scroll ? null : 'viewport',
+      scrollBound: false,
+      slot: null,
+      slotMode: null,
+      slotZIndex: null,
+      attached: false,
     };
+    if (!scroll) {
+      stage.appendChild(element);
+      entry.attached = true;
+    }
     entries.set(component, entry);
     return entry;
   }
@@ -466,8 +531,12 @@ function createRenderer(root, stage) {
     }
   }
 
-  function syncNativeAttributes(component, entry) {
-    const attributes = readRecord(current(component, 'attributes'));
+  function syncNativeAttributes(
+    component,
+    entry,
+    rawAttributes = current(component, 'attributes'),
+  ) {
+    const attributes = readRecord(rawAttributes);
     const nextKeys = new Set(
       Object.keys(attributes).filter(
         (name) => attributes[name] !== undefined,
@@ -495,8 +564,12 @@ function createRenderer(root, stage) {
     }
   }
 
-  function syncNativeStyles(component, entry) {
-    const styles = readRecord(current(component, 'styles'));
+  function syncNativeStyles(
+    component,
+    entry,
+    rawStyles = current(component, 'styles'),
+  ) {
+    const styles = readRecord(rawStyles);
     const nextKeys = new Set();
 
     for (const [property, rawValue] of Object.entries(styles)) {
@@ -554,6 +627,42 @@ function createRenderer(root, stage) {
     entry.nativeOptionsSignature = signature;
   }
 
+  function readNativeListAttributes(component) {
+    const attributes = {
+      ...readRecord(current(component, 'attributes')),
+    };
+    const start = current(component, 'start');
+    if (start !== null && start !== undefined && start !== '') {
+      attributes.start = String(start);
+    } else {
+      delete attributes.start;
+    }
+    attributes.reversed = Boolean(current(component, 'reversed'));
+    return attributes;
+  }
+
+  function syncNativeList(component, entry) {
+    const items = current(component, 'items');
+    const normalized = Array.isArray(items)
+      ? items.map((item) => String(item ?? ''))
+      : null;
+    if (normalized === null) {
+      throw new TypeError('NativeList items must be an array.');
+    }
+    const signature = JSON.stringify(normalized);
+    if (signature === entry.nativeListSignature) {
+      return;
+    }
+    setNativeListItems(entry.element, normalized);
+    entry.nativeListSignature = signature;
+  }
+
+  function applyNativeList(component, entry) {
+    syncNativeAttributes(component, entry, readNativeListAttributes(component));
+    syncNativeStyles(component, entry, resolveNativeListStyles(component));
+    syncNativeList(component, entry);
+  }
+
   function applyNative(component, entry) {
     syncNativeAttributes(component, entry);
     syncNativeStyles(component, entry);
@@ -605,7 +714,15 @@ function createRenderer(root, stage) {
       return;
     }
     if (command === 'setAttributes') {
-      syncNativeAttributes(component, entry);
+      if (entry.kind === 'nativeList') {
+        syncNativeAttributes(
+          component,
+          entry,
+          readNativeListAttributes(component),
+        );
+      } else {
+        syncNativeAttributes(component, entry);
+      }
       return;
     }
     if (command === 'setText') {
@@ -653,20 +770,76 @@ function createRenderer(root, stage) {
     }
   }
 
+  function getScrollOffset() {
+    const scrollState = viewportInternal.state.get('scrollY');
+    return scrollState?.kind === 'value' ? number(scrollState.value) : 0;
+  }
+
+  function applyTransform(component, entry) {
+    const x = number(current(component, 'x'));
+    const y = number(current(component, 'y'));
+    const transform = entry.scrollMode === 'document' && scroll
+      ? `translate(${x}px, ${y + getScrollOffset()}px)`
+      : `translate(${x}px, ${y}px)`;
+    setInlineStyle(entry, 'transform', transform);
+  }
+
+  function syncSlotZIndex(component, entry, zIndex = null) {
+    if (!entry.slot) {
+      return;
+    }
+    const nextZIndex = zIndex === null
+      ? Math.trunc(number(current(component, 'zIndex')))
+      : zIndex;
+    if (entry.slotZIndex === nextZIndex) {
+      return;
+    }
+    entry.slotZIndex = nextZIndex;
+    entry.slot.style.zIndex = String(nextZIndex);
+  }
+
+  function placeEntry(component, entry) {
+    if (!scroll) {
+      return;
+    }
+    const nextMode = entry.scrollMode === 'document'
+      ? 'document'
+      : 'viewport';
+    if (nextMode === 'document') {
+      if (entry.slot) {
+        entry.slot.remove();
+        entry.slot = null;
+        entry.slotMode = null;
+        entry.slotZIndex = null;
+      }
+      if (entry.element.parentNode !== page) {
+        page.appendChild(entry.element);
+      }
+      entry.attached = true;
+      return;
+    }
+    if (!entry.slot) {
+      const slot = document.createElement('div');
+      slot.className = 'stump-slot stump-slot-viewport';
+      slot.appendChild(entry.element);
+      page.appendChild(slot);
+      entry.slot = slot;
+      entry.slotMode = nextMode;
+      entry.attached = true;
+      syncSlotZIndex(component, entry);
+      return;
+    }
+    syncSlotZIndex(component, entry);
+  }
+
   function applyCommon(component, entry) {
     const element = entry.element;
     const width = Math.max(0, number(current(component, 'w')));
     const height = Math.max(0, number(current(component, 'h')));
     const opacity = clamp(number(current(component, 'opacity'), 1), 0, 1);
     const zIndex = Math.trunc(number(current(component, 'zIndex')));
-    const x = number(current(component, 'x'));
-    const y = number(current(component, 'y'));
 
-    setInlineStyle(
-      entry,
-      'transform',
-      `translate(${x}px, ${y}px)`,
-    );
+    applyTransform(component, entry);
     setInlineStyle(entry, 'width', `${width}px`);
     setInlineStyle(entry, 'height', `${height}px`);
     setInlineStyle(
@@ -676,6 +849,7 @@ function createRenderer(root, stage) {
     );
     setInlineStyle(entry, 'opacity', opacity);
     setInlineStyle(entry, 'zIndex', zIndex);
+    syncSlotZIndex(component, entry, zIndex);
     setInlineStyle(
       entry,
       'pointerEvents',
@@ -719,21 +893,12 @@ function createRenderer(root, stage) {
   }
 
   function applyBox(component, entry) {
-    const borderWidth = Math.max(0, number(current(component, 'borderWidth')));
     setInlineStyle(
       entry,
       'backgroundColor',
       current(component, 'background') ?? 'transparent',
     );
-    setInlineStyle(
-      entry,
-      'border',
-      borderWidth > 0
-        ? `${borderWidth}px solid ${String(
-            current(component, 'borderColor') ?? 'transparent',
-          )}`
-        : '0 solid transparent',
-    );
+    applyBorders(component, entry, 'transparent');
     setInlineStyle(
       entry,
       'borderRadius',
@@ -761,7 +926,12 @@ function createRenderer(root, stage) {
   function applyText(component, entry) {
     const element = entry.element;
     const text = String(current(component, 'text') ?? '');
-    if (element.textContent !== text) {
+    if (entry.kind === 'richText') {
+      if (entry.textSource !== text) {
+        setInlineHtml(element, text);
+        entry.textSource = text;
+      }
+    } else if (element.textContent !== text) {
       element.textContent = text;
     }
     setInlineStyle(
@@ -855,7 +1025,6 @@ function createRenderer(root, stage) {
       element.removeAttribute('form');
     }
 
-    const borderWidth = Math.max(0, number(current(component, 'borderWidth')));
     setInlineStyle(
       entry,
       'backgroundColor',
@@ -866,15 +1035,7 @@ function createRenderer(root, stage) {
       'color',
       current(component, 'color') ?? '#111827',
     );
-    setInlineStyle(
-      entry,
-      'border',
-      borderWidth > 0
-        ? `${borderWidth}px solid ${String(
-            current(component, 'borderColor') ?? '#cbd5e1',
-          )}`
-        : '0 solid transparent',
-    );
+    applyBorders(component, entry, '#cbd5e1');
     setInlineStyle(
       entry,
       'borderRadius',
@@ -1008,7 +1169,36 @@ function createRenderer(root, stage) {
     }
   }
 
-  function applyEntry(component, entry, kind, formBindings) {
+  function mountEntry(component, entry, kind) {
+    if (
+      (kind !== 'native' && kind !== 'nativeList')
+      || entry.mounted
+      || !entry.attached
+    ) {
+      return;
+    }
+    entry.mounted = true;
+    const mountHandler = component.onMount;
+    if (typeof mountHandler === 'function') {
+      const cleanup = mountHandler.call(component, entry.element);
+      if (cleanup !== null && cleanup !== undefined) {
+        if (typeof cleanup !== 'function') {
+          throw new TypeError(
+            'Native onMount() must return a cleanup function or nothing.',
+          );
+        }
+        entry.cleanup = cleanup;
+      }
+    }
+  }
+
+  function applyEntry(
+    component,
+    entry,
+    kind,
+    formBindings,
+    { mount = true } = {},
+  ) {
     applyCommon(component, entry);
     if (kind === 'box') {
       applyBox(component, entry);
@@ -1016,15 +1206,20 @@ function createRenderer(root, stage) {
       applyButton(component, entry, formBindings.get(component));
     } else if (kind === 'link') {
       applyLink(component, entry);
-    } else if (kind === 'text') {
+    } else if (kind === 'text' || kind === 'richText') {
       applyText(component, entry);
     } else if (kind === 'input') {
       applyInput(component, entry, formBindings.get(component));
     } else if (kind === 'native') {
       applyNative(component, entry);
+    } else if (kind === 'nativeList') {
+      applyNativeList(component, entry);
     }
 
-    if (kind === 'native' && !entry.nativeCleanup) {
+    if (
+      (kind === 'native' || kind === 'nativeList')
+      && !entry.nativeCleanup
+    ) {
       entry.nativeCleanup = bindNativeExecutor(
         component,
         (command, args) =>
@@ -1032,39 +1227,176 @@ function createRenderer(root, stage) {
       );
     }
 
-    if (kind === 'native' && !entry.mounted) {
-      entry.mounted = true;
-      const mountHandler = component.onMount;
-      if (typeof mountHandler === 'function') {
-        const cleanup = mountHandler.call(component, entry.element);
-        if (cleanup !== null && cleanup !== undefined) {
-          if (typeof cleanup !== 'function') {
-            throw new TypeError(
-              'Native onMount() must return a cleanup function or nothing.',
-            );
-          }
-          entry.cleanup = cleanup;
-        }
-      }
+    if (mount) {
+      mountEntry(component, entry, kind);
     }
   }
 
-  function refreshScrollDependencies(components) {
+
+  function sameSnapshotValue(first, second) {
+    return Object.is(first, second);
+  }
+
+  function classifyScrollEntries(
+    components,
+    initialRevisions,
+    formBindings,
+  ) {
+    if (!scroll) {
+      return;
+    }
+    const scrollState = viewportInternal.state.get('scrollY');
+    const scrollReady = scrollState?.kind === 'value';
+    const snapshots = [];
+    const scrollBound = [];
+    const decisions = new Map();
+
     for (const component of components) {
       const entry = entries.get(component);
       if (!entry) {
         continue;
       }
       const internal = getInternal(component);
-      if (entry.scrollDependencyRevision === internal.dependencyRevision) {
+      const isScrollBound = scrollReady
+        && runtime.dependsOnAny(internal, viewportInternal, 'scrollY');
+      if (isScrollBound) {
+        scrollBound.push(component);
+      }
+      const needsClassification =
+        entry.scrollMode === null
+        || entry.scrollDependencyRevision !== initialRevisions.get(component);
+      if (!needsClassification) {
         continue;
       }
-      entry.scrollDependencyRevision = internal.dependencyRevision;
-      if (runtime.dependsOnAny(internal, viewportInternal, 'scrollY')) {
+      if (
+        !isScrollBound
+        || !runtime.dependsOn(
+          internal,
+          'y',
+          viewportInternal,
+          'scrollY',
+        )
+      ) {
+        decisions.set(component, 'viewport');
+        continue;
+      }
+
+      const stableValues = [];
+      for (const [key, state] of internal.state) {
+        if (
+          key !== 'y'
+          && runtime.dependsOnState(state, scrollState)
+        ) {
+          stableValues.push([key, current(component, key)]);
+        }
+      }
+      snapshots.push({
+        component,
+        y: number(current(component, 'y')),
+        stableValues,
+        document: true,
+      });
+    }
+
+    if (snapshots.length > 0) {
+      const actualScrollY = number(scrollState.value);
+      try {
+        for (const offsetDelta of [1, 2]) {
+          scrollState.value = actualScrollY + offsetDelta;
+          runtime.replaceState(scrollState);
+          for (const snapshot of snapshots) {
+            if (!snapshot.document) {
+              continue;
+            }
+            const { component } = snapshot;
+            const nextY = number(current(component, 'y'));
+            if (Math.abs(nextY - (snapshot.y - offsetDelta)) > 1e-6) {
+              snapshot.document = false;
+              continue;
+            }
+            for (const [key, value] of snapshot.stableValues) {
+              if (!sameSnapshotValue(current(component, key), value)) {
+                snapshot.document = false;
+                break;
+              }
+            }
+          }
+        }
+      } finally {
+        scrollState.value = actualScrollY;
+        runtime.replaceState(scrollState);
+      }
+      for (const snapshot of snapshots) {
+        decisions.set(
+          snapshot.component,
+          snapshot.document ? 'document' : 'viewport',
+        );
+      }
+    }
+
+    const changedModes = [];
+    for (const component of components) {
+      const entry = entries.get(component);
+      if (!entry) {
+        continue;
+      }
+      const previousMode = entry.scrollMode;
+      if (decisions.has(component)) {
+        entry.scrollMode = decisions.get(component);
+      } else if (entry.scrollMode === null) {
+        entry.scrollMode = 'viewport';
+      }
+      if (previousMode !== entry.scrollMode) {
+        changedModes.push(component);
+      }
+    }
+
+    const changedModeSet = new Set(changedModes);
+    for (const component of components) {
+      const entry = entries.get(component);
+      if (
+        entry
+        && (!entry.attached || changedModeSet.has(component))
+      ) {
+        placeEntry(component, entry);
+      }
+    }
+
+    const reapply = new Set([...scrollBound, ...changedModes]);
+    for (const component of reapply) {
+      const entry = entries.get(component);
+      if (!entry) {
+        continue;
+      }
+      applyEntry(
+        component,
+        entry,
+        entry.kind,
+        formBindings,
+        { mount: Boolean(entry.mounted) },
+      );
+    }
+
+    for (const component of components) {
+      const entry = entries.get(component);
+      if (!entry) {
+        continue;
+      }
+      const internal = getInternal(component);
+      const needsScrollUpdate =
+        entry.scrollMode === 'viewport'
+        && runtime.dependsOnAny(
+          internal,
+          viewportInternal,
+          'scrollY',
+        );
+      entry.scrollBound = needsScrollUpdate;
+      if (needsScrollUpdate) {
         scrollDependentComponents.add(component);
       } else {
         scrollDependentComponents.delete(component);
       }
+      entry.scrollDependencyRevision = internal.dependencyRevision;
     }
   }
 
@@ -1088,6 +1420,8 @@ function createRenderer(root, stage) {
     }
 
     const seen = new Set();
+    const newComponents = new Set();
+    const initialRevisions = new Map();
     for (const component of runtime.components) {
       const internal = getInternal(component);
       if (internal.destroyed || !RENDERABLE.has(internal.renderKind)) {
@@ -1099,19 +1433,49 @@ function createRenderer(root, stage) {
         entry = createEntry(
           component,
           kind,
-          kind === 'native' ? nativeTagName(component) : null,
+          kind === 'native'
+            ? nativeTagName(component)
+            : kind === 'nativeList'
+              ? nativeListTagName(component)
+              : null,
         );
-      } else if (kind === 'native') {
-        const nextTagName = nativeTagName(component);
+        newComponents.add(component);
+      } else if (kind === 'native' || kind === 'nativeList') {
+        const nextTagName =
+          kind === 'native'
+            ? nativeTagName(component)
+            : nativeListTagName(component);
         if (nextTagName !== entry.tagName) {
           entries.delete(component);
           scrollDependentComponents.delete(component);
           disposeEntry(entry);
           entry = createEntry(component, kind, nextTagName);
+          newComponents.add(component);
         }
       }
       seen.add(component);
-      applyEntry(component, entry, kind, formBindings);
+      applyEntry(
+        component,
+        entry,
+        kind,
+        formBindings,
+        { mount: entry.attached },
+      );
+      initialRevisions.set(
+        component,
+        getInternal(component).dependencyRevision,
+      );
+    }
+
+    classifyScrollEntries(seen, initialRevisions, formBindings);
+
+    for (const component of newComponents) {
+      const entry = entries.get(component);
+      if (!entry) {
+        continue;
+      }
+      applyTransform(component, entry);
+      mountEntry(component, entry, entry.kind);
     }
 
     for (const [component, entry] of [...entries]) {
@@ -1121,7 +1485,6 @@ function createRenderer(root, stage) {
         disposeEntry(entry);
       }
     }
-    refreshScrollDependencies(seen);
   }
 
   function clearError() {
@@ -1161,7 +1524,7 @@ function createRenderer(root, stage) {
 
   function destroy() {
     for (const [type, listener, capture] of delegatedListeners) {
-      stage.removeEventListener(type, listener, capture);
+      root.removeEventListener(type, listener, capture);
     }
     for (const entry of entries.values()) {
       disposeEntry(entry);
@@ -1211,10 +1574,10 @@ export function mount(options = {}) {
   stage.className = 'stump-stage';
   const page = document.createElement('div');
   page.className = 'stump-page';
-  root.appendChild(stage);
   if (scroll) {
     root.appendChild(page);
   }
+  root.appendChild(stage);
   if (options.root) {
     const host =
       typeof options.root === 'string' ? document.querySelector(options.root) : options.root;
@@ -1227,7 +1590,7 @@ export function mount(options = {}) {
   }
   installBrowserMetrics(document.body || document.documentElement);
 
-  const renderer = createRenderer(root, stage);
+  const renderer = createRenderer(root, stage, page, { scroll });
   let pageHeight = -1;
   const syncViewport = () => {
     const width = scroll ? root.clientWidth : window.innerWidth;

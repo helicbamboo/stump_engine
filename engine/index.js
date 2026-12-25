@@ -17,7 +17,16 @@ export {
   runtime,
 } from './core/runtime.js';
 export { Form } from './core/forms.js';
-export { Box, Input, Link, Native, Text, viewport } from './core/primitives.js';
+export {
+  Box,
+  InlineText,
+  Input,
+  Link,
+  Native,
+  NativeList,
+  Text,
+  viewport,
+} from './core/primitives.js';
 export {
   downloadBlob,
   listenGlobal,

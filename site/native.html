@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stump Engine 文档 - 用 JavaScript 直接描述界面</title>
+  <meta name="description" content="Stump Engine 项目文档：安装与运行、核心模型、写页面的方式、最短示例、工程边界、文档入口和现场示例。">
+  <style>
+    :root {
+      --canvas: #f4f6f4;
+      --surface: #ffffff;
+      --ink: #17262b;
+      --body: #34474c;
+      --muted: #63767b;
+      --faint: #8b9b9e;
+      --line: #d5dfdb;
+      --accent: #b0472a;
+      --accent-dark: #8e3820;
+      --note: #eef3f0;
+      --code: #122227;
+      --code-line: #263c42;
+      --code-muted: #91a9a4;
+      --code-text: #dce8e4;
+      --footer: #142328;
+      --footer-text: #f1f6f4;
+      --footer-muted: #a9bcb7;
+      --footer-accent: #f0a382;
+      --mono: "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--canvas);
+    }
+
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--body);
+      font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+      font-size: 15px;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .site-header {
+      position: fixed;
+      z-index: 30;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 58px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      width: min(992px, calc(100vw - 64px));
+      height: 100%;
+      margin: 0 auto;
+    }
+
+    .brand {
+      color: var(--ink);
+      font-size: 16px;
+      font-weight: 720;
+      white-space: nowrap;
+    }
+
+    .version {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      margin-left: 10px;
+      padding: 0 8px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--note);
+      color: var(--muted);
+      font: 600 11px/1 var(--mono);
+    }
+
+    .header-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      margin-left: auto;
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .header-links a:hover,
+    .side-nav a:hover {
+      color: var(--accent);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 188px 44px minmax(0, 760px);
+      width: min(992px, calc(100vw - 64px));
+      margin: 0 auto;
+      padding-top: 76px;
+    }
+
+    .sidebar {
+      grid-column: 1;
+      min-width: 0;
+    }
+
+    .sidebar-title {
+      margin: 0 0 18px;
+      color: var(--faint);
+      font: 650 11px/1.4 var(--mono);
+      letter-spacing: 1.2px;
+    }
+
+    .side-nav {
+      display: grid;
+      gap: 16px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 550;
+      line-height: 1.4;
+    }
+
+    main {
+      grid-column: 3;
+      min-width: 0;
+      padding-top: 32px;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+
+    .kicker {
+      margin-bottom: 12px;
+      color: var(--accent);
+      font: 650 11.5px/1.45 var(--mono);
+      letter-spacing: 1.2px;
+    }
+
+    h1 {
+      color: var(--ink);
+      font-size: 46px;
+      font-weight: 760;
+      line-height: 1.12;
+    }
+
+    .lead {
+      margin-top: 18px;
+      color: var(--body);
+      font-size: 18px;
+      line-height: 1.75;
+    }
+
+    .hero-note {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 15.5px;
+      line-height: 1.78;
+    }
+
+    .callout {
+      margin-top: 26px;
+      padding: 16px 18px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--note);
+      color: var(--body);
+      font-size: 14.5px;
+      line-height: 1.72;
+    }
+
+    .doc-section {
+      margin-top: 68px;
+      scroll-margin-top: 86px;
+    }
+
+    .section-number {
+      margin-bottom: 6px;
+      color: var(--accent);
+      font: 700 11.5px/1.4 var(--mono);
+      letter-spacing: 1.1px;
+    }
+
+    h2 {
+      color: var(--ink);
+      font-size: 28px;
+      font-weight: 740;
+      line-height: 1.25;
+    }
+
+    .section-lead {
+      margin-top: 12px;
+      font-size: 15px;
+      line-height: 1.78;
+    }
+
+    h3 {
+      margin-top: 30px;
+      color: var(--ink);
+      font-size: 18.5px;
+      font-weight: 700;
+      line-height: 1.4;
+    }
+
+    .section-lead + h3 {
+      margin-top: 26px;
+    }
+
+    h3 + p {
+      margin-top: 8px;
+    }
+
+    .doc-section > p + p {
+      margin-top: 10px;
+    }
+
+    .doc-section > p {
+      margin-top: 16px;
+      line-height: 1.78;
+    }
+
+    .doc-section > .section-lead {
+      margin-top: 12px;
+      line-height: 1.78;
+    }
+
+    .code-card {
+      overflow: hidden;
+      margin-top: 16px;
+      border: 1px solid var(--code-line);
+      border-radius: 6px;
+      background: var(--code);
+    }
+
+    .code-head {
+      position: relative;
+      height: 44px;
+    }
+
+    .code-caption {
+      position: absolute;
+      top: 13px;
+      left: 16px;
+      color: var(--code-muted);
+      font: 600 11.5px/1.4 var(--mono);
+    }
+
+    .copy-button {
+      position: absolute;
+      top: 9px;
+      right: 10px;
+      width: 54px;
+      height: 26px;
+      padding: 0;
+      border: 1px solid #34515a;
+      border-radius: 4px;
+      background: #20353c;
+      color: #dbe8e4;
+      cursor: pointer;
+      font: 600 11px/1 "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+
+    .copy-button:hover {
+      background: #2c4850;
+    }
+
+    .copy-button:active {
+      background: #182a30;
+    }
+
+    .code-card pre {
+      margin: -44px 0 0;
+      padding: 44px 16px 20px;
+      color: var(--code-text);
+      font: 400 12.5px/1.72 var(--mono);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .doc-list {
+      display: grid;
+      gap: 7px;
+      margin: 12px 0 0;
+      padding-left: 18px;
+      line-height: 1.78;
+    }
+
+    .doc-list li::marker {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .doc-link {
+      margin-top: 22px;
+    }
+
+    .doc-link:first-of-type {
+      margin-top: 22px;
+    }
+
+    .doc-link-title {
+      color: var(--accent);
+      font-size: 16.5px;
+      font-weight: 700;
+      line-height: 1.5;
+    }
+
+    .doc-link-title:hover {
+      color: var(--accent-dark);
+    }
+
+    .doc-link p {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 14.5px;
+      line-height: 1.72;
+    }
+
+    .demo-links {
+      display: flex;
+      align-items: baseline;
+      gap: 18px;
+      margin-top: 16px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .demo-links a:first-child {
+      color: var(--accent);
+      font-weight: 650;
+    }
+
+    .demo-links a:first-child:hover {
+      color: var(--accent-dark);
+    }
+
+    .demo-links a:last-child {
+      color: var(--muted);
+    }
+
+    .demo-links a:last-child:hover {
+      color: var(--ink);
+    }
+
+    .preview {
+      width: 100%;
+      height: 600px;
+      margin-top: 16px;
+      padding: 1px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface);
+      box-shadow: 0 12px 32px rgba(20, 35, 40, 0.08);
+    }
+
+    .preview iframe {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      border-radius: 5px;
+      background: var(--surface);
+    }
+
+    .demo-note {
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+
+    .site-footer {
+      height: 168px;
+      margin-top: 76px;
+      background: var(--footer);
+      color: var(--footer-muted);
+    }
+
+    .footer-inner {
+      display: grid;
+      grid-template-columns: 232px minmax(0, 760px);
+      width: min(992px, calc(100vw - 64px));
+      height: 100%;
+      margin: 0 auto;
+    }
+
+    .footer-content {
+      position: relative;
+      grid-column: 2;
+      padding-top: 28px;
+    }
+
+    .footer-name {
+      color: var(--footer-text);
+      font-size: 18px;
+      font-weight: 720;
+      line-height: 1.4;
+    }
+
+    .footer-lead {
+      margin-top: 8px;
+      color: var(--footer-muted);
+      font-size: 13.5px;
+      line-height: 1.55;
+    }
+
+    .footer-links {
+      position: absolute;
+      bottom: 28px;
+      left: 0;
+      display: flex;
+      gap: 18px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .footer-links a:hover {
+      color: var(--footer-accent);
+    }
+
+    @media (max-width: 1080px) {
+      .header-inner {
+        width: min(760px, calc(100vw - 96px));
+      }
+
+      .layout {
+        display: block;
+        width: auto;
+      }
+
+      .sidebar {
+        display: none;
+      }
+
+      main {
+        width: min(760px, calc(100vw - 96px));
+        margin: 0 auto;
+      }
+
+      .footer-inner {
+        display: block;
+        width: min(760px, calc(100vw - 96px));
+      }
+
+      .footer-content {
+        height: 100%;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .header-inner,
+      main,
+      .footer-inner {
+        width: calc(100vw - 44px);
+      }
+
+      .header-links a:first-child {
+        display: none;
+      }
+
+      h1 {
+        font-size: 36px;
+        line-height: 1.16;
+      }
+
+      .lead {
+        font-size: 15.5px;
+        line-height: 1.72;
+      }
+
+      h2 {
+        font-size: 24px;
+        line-height: 1.3;
+      }
+
+      .preview {
+        height: 560px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#overview">Stump Engine</a>
+      <span class="version">v0.1.11</span>
+      <nav class="header-links" aria-label="主要链接">
+        <a href="#docs">使用指南</a>
+        <a href="https://www.npmjs.com/package/stump_engine" target="_blank" rel="noreferrer noopener">npm</a>
+        <a href="https://github.com/helicbamboo/stump_engine" target="_blank" rel="noreferrer noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <p class="sidebar-title">本页目录</p>
+      <nav class="side-nav" aria-label="本页目录">
+        <a href="#overview">概览</a>
+        <a href="#install">安装与运行</a>
+        <a href="#model">核心模型</a>
+        <a href="#authoring">写页面的方式</a>
+        <a href="#example">最短示例</a>
+        <a href="#boundaries">工程边界</a>
+        <a href="#docs">文档入口</a>
+        <a href="#demo">现场示例</a>
+      </nav>
+    </aside>
+
+    <main id="overview">
+      <p class="kicker">STUMP ENGINE  ·  v0.1.11</p>
+      <h1>用 JavaScript 直接描述界面。</h1>
+      <p class="lead">Stump Engine 是一个用 JavaScript 直接描述界面的浏览器 UI 引擎。组件是独立对象，几何使用全局坐标，属性通常保存为更新函数；引擎负责创建 DOM、应用样式、桥接事件，并追踪公式依赖。</p>
+      <p class="hero-note">它没有内建的组件树，也没有局部坐标层。用户代码通常只导入引擎和标准库，不需要写 HTML 或 CSS。</p>
+      <div class="callout">当前版本是 0.1.11，仍属于早期原型。它已经发布到 npm，可用于个人页面和内部项目，并通过了现代浏览器中的交互与生命周期测试；开始接入自己的项目之前，请先阅读下面的「工程边界」。</div>
+
+      <section class="doc-section" id="install">
+        <p class="section-number">01</p>
+        <h2>安装与运行</h2>
+        <p class="section-lead">直接从 npm 安装引擎和标准库：</p>
+        <div class="code-card">
+          <div class="code-head">
+            <span class="code-caption">终端</span>
+            <button class="copy-button" type="button">复制</button>
+          </div>
+          <pre><code>npm install stump_engine</code></pre>
+        </div>
+        <p>安装后，把任意普通 JavaScript 文件作为入口，交给构建命令：</p>
+        <div class="code-card">
+          <div class="code-head">
+            <span class="code-caption">终端 · 生成独立 HTML</span>
+            <button class="copy-button" type="button">复制</button>
+          </div>
+          <pre><code>npx stump_engine-build page.js
+npx stump_engine-build page.js --out-dir dist --minify --open</code></pre>
+        </div>
+        <p>默认输出 dist/&lt;入口名&gt;.html。产物内联了 JavaScript，不需要 Node.js、端口或常驻服务，可以通过 file:// 直接打开。包同时提供三个公开入口：stump_engine、stump_engine/stdlib 和 stump_engine/build；前两个分别对应引擎与标准库，最后一个导出 buildHtml()。</p>
+        <p>在仓库内开发时，可以运行 npm run launcher 打开图形启动器，运行 npm run build 构建公开示例，运行 npm run build:site 生成这份文档页和示例，运行 npm run dev 启动只用于预览的本地服务。</p>
+      </section>
+
+      <section class="doc-section" id="model">
+        <p class="section-number">02</p>
+        <h2>核心模型</h2>
+        <p class="section-lead">这套体系只有几条规则，界面、状态、样式和复用都沿着它们展开。</p>
+        <h3>属性是更新函数</h3>
+        <p>普通属性保存更新函数：a.x 是函数，a.x() 才得到当前数值；写 a.x = () =&gt; 5 + 0.1 * viewport.w() 表示它怎样随窗口变化。直接赋值 a.x = 16 会写成恒返回 16 的更新函数。公式读取过的属性会被自动记录为依赖，其中任意属性变化后，下一次读取或渲染时才重新计算；求值过程必须保持纯净。</p>
+        <h3>全局坐标，没有组件树</h3>
+        <p>每个可渲染组件都用全局的 x()、y()、w()、h() 描述几何。组件彼此独立，定位公式直接引用其他组件：below(header, 24) 表示在 header 下方 24px，centerInY(header, title) 表示垂直居中在 header 内。创建一个容器往往只是为了得到一个可引用的定位参考，并不会建立父子布局关系。</p>
+        <h3>页面是收集起来的组件组</h3>
+        <p>Group.startCollect() 会收集之后创建的组件，endCollect() 结束收集；对另一个组调用 startCollect() 会自动结束上一段。页面、弹窗和共享内容都使用同一机制：一个 Group 可以直接充当页面组，跨页常驻的顶栏、提示层则放在收集区间之外，或放进独立的共享组。</p>
+        <h3>状态、样式与复用</h3>
+        <p>多个组件共同依赖一个状态时，修改状态，让读取它的更新函数自动推出界面；只影响本次操作的局部变化，也可以直接在事件处理器里修改组件属性。Style 描述一组可复用或按条件切换的属性，通过 setStyle() 与 setStyleWhen() 套用到组件；Group 负责一组组件的集体显隐；普通 JavaScript 类用于确实会重复创建、并且内部包含多个组件的界面单元。复制提供 copy()、copyMirror() 和 copySnapshot() 三种语义，分别对应重建副本、固定跟随源属性的模板投影，以及独立快照。</p>
+      </section>
+
+      <section class="doc-section" id="authoring">
+        <p class="section-number">03</p>
+        <h2>写页面的方式</h2>
+        <p class="section-lead">写 Stump 时，先像向别人介绍页面那样，说清楚有哪些东西、各自在哪里、依赖谁、什么时候改变，再把每一句话换成组件和属性更新函数。</p>
+        <h3>先把页面说清楚</h3>
+        <p>例如描述一个顶栏：顶栏占满窗口宽度、高 56、白底、贴在窗口顶部；标题距顶栏左边 24、在顶栏里垂直居中、加粗；「朋友」距顶栏右边 24、同样垂直居中，并链接到朋友区域。把这段描述直接换成代码，就是创建顶栏和文字，再用 insideLeft(header, 24)、centerInY(header)、insideRight(header, 24) 写出它们的关系。标题字号改变后，居中位置会自动跟着改变。</p>
+        <h3>创建时直接链式</h3>
+        <p>定位方法会修改并返回当前组件，所以关系直接从创建表达式开始写：普通组件在构造调用后接 .insideLeft()、.centerInY() 等方法；Badge、LinkText、Button 等组合类从主组件的 .box 接。只使用主组件时，可以直接保存链式结果；如果还要访问整个组合对象，则先保存组合对象再定位 .box。换行时各方法与创建语句保持同一缩进，不再额外缩进；单个固定样式可以直接接 .setStyle(style)，条件差异仍用全局 setStyleWhen(target, condition, ...) 成组表达。</p>
+        <h3>用关系定位</h3>
+        <p>位置尽量写成组件之间的关系，而不是一串像素算术：card.box.x = () =&gt; rightOf(sidebar, 24)、card.box.y = () =&gt; below(header, 32)、labelInput.insideLeft(panel, 16).centerInY(rowInput)。宽度由左右边缘共同决定时，直接让宽度依赖这两个边缘；面板高度需要由内部内容决定时，让它依赖最后一个组件的底部减去面板顶部，不要重新累加一遍已经由 below() 摆放过的间距。只有公式确实引用自身、而公共偏移可以在代数上消掉时，才使用 fixedPoint() 标出这种伪循环。</p>
+        <h3>用条件样式和组合表达变化</h3>
+        <p>普通状态和窄屏状态只差几个属性时，用一份 Style 描述那套差异，再交给 setStyleWhen(target, condition, styleNarrow, styleNormal)。多个组件需要一起切换时，把 target 写成数组。需要整组显示或隐藏时，用 Group 和 setVisibleWhen(group, condition)。Style 与 Group 都不是布局容器：前者描述属性集合，后者描述组件的集体显隐，不改变组件之间的独立关系。</p>
+        <h3>按需要复用</h3>
+        <p>页面通常只需要模块级组件、变量和普通函数，不必先包成类。只重复一个值就写普通函数，只重复一组外观就写 Style，只需要一起显隐或批量修改样式就用 Group 或数组；只有确实会重复创建多个组件的界面单元，才封装成普通 JavaScript 类，例如标准库的 Button 或自定义的 ProjectCard。setStackX() 和 setStackY() 可以给一组组件写入统一的排列关系，但它们同样不创建容器或游标。</p>
+      </section>
+
+      <section class="doc-section" id="example">
+        <p class="section-number">04</p>
+        <h2>最短示例</h2>
+        <p class="section-lead">一个跟随窗口移动的方块，以及始终贴在它右边的文字：</p>
+        <div class="code-card">
+          <div class="code-head">
+            <span class="code-caption">page.js</span>
+            <button class="copy-button" type="button">复制</button>
+          </div>
+          <pre><code>import { Box, mount, viewport } from 'stump_engine';
+import { Label, rightOf } from 'stump_engine/stdlib';
+
+const box = new Box({
+  x: () =&gt; 10 + 0.1 * viewport.w(),
+  y: 80,
+  w: 72,
+  h: 72,
+  background: '#2557d6',
+});
+
+const label = new Label('跟随窗口移动');
+label.x = () =&gt; rightOf(box, 16);
+label.y = () =&gt; box.y();
+
+mount();</code></pre>
+        </div>
+        <p>box.x 是更新函数，box.x() 才得到当前值。label 只依赖 box 和窗口宽度：窗口变宽时方块右移，文字跟着移动；改变方块位置时，文字也会自动跟过去。这里没有选择器、盒模型、局部坐标或组件树。</p>
+      </section>
+
+      <section class="doc-section" id="boundaries">
+        <p class="section-number">05</p>
+        <h2>工程边界</h2>
+        <p class="section-lead">这是用于验证设计思想的可用原型，不是可以直接替换生产 UI 框架的成熟版本。下面这些限制属于当前版本的真实边界：</p>
+        <ul class="doc-list">
+          <li>每个页面目前只有一个全局运行时和一个挂载点，不能在同一个页面创建多个彼此独立的 Stump 实例。</li>
+          <li>只面向浏览器，当前渲染为根容器全屏挂载；尚不能把整棵 Stump 页面嵌入已有页面的一个局部区域。</li>
+          <li>Native 只能创建由引擎拥有的叶节点，适合接入 canvas、iframe 和第三方控件，不能接管已有 DOM，也不能把原生子树变成 Stump 容器。</li>
+          <li>使用纯客户端渲染，不提供服务端渲染、静态预渲染或面向搜索引擎的页面生成。</li>
+          <li>支持页面层滚动，但尚不包含嵌套滚动容器、裁剪、虚拟列表、拖拽排序或热重载。</li>
+          <li>文字宽度和自动换行通过浏览器真实排版测量；Node 环境只提供近似估算，不用于最终布局。</li>
+          <li>尚无完整的键盘焦点方案、读屏器回归测试、无障碍自动审计和长期内存测试。</li>
+          <li>版本号暂时采用构建修订递增方式，0.1.x 不承诺稳定的 SemVer 公共 API。</li>
+        </ul>
+        <p>在这些边界内，它已经适合个人页面、内部工具和可独立打开的本地 HTML。混合已有体系时，推荐以 Stump 为主来描述页面，再把 canvas、iframe 等原生叶节点通过 Native 接入。</p>
+      </section>
+
+      <section class="doc-section" id="docs">
+        <p class="section-number">06</p>
+        <h2>文档入口</h2>
+        <p class="section-lead">首页只介绍整体模型；具体写法、接口和开发流程在仓库文档里。</p>
+        <div class="doc-link">
+          <a class="doc-link-title" href="https://github.com/helicbamboo/stump_engine/blob/main/docs/guide.md" target="_blank" rel="noreferrer noopener">界面写法指南 ↗</a>
+          <p>从页面描述出发，说明如何写位置、状态、条件样式、复用和代码组织，以及怎样避免把原生页面硬翻译成 Stump。</p>
+        </div>
+        <div class="doc-link">
+          <a class="doc-link-title" href="https://github.com/helicbamboo/stump_engine/blob/main/docs/reference.md" target="_blank" rel="noreferrer noopener">核心模型与 API ↗</a>
+          <p>更新函数、全局坐标、固定点循环、样式类与条件样式、Group 与页面收集、标准库、原生组件、表单、滚动、复制和公开接口。</p>
+        </div>
+        <div class="doc-link">
+          <a class="doc-link-title" href="https://github.com/helicbamboo/stump_engine/blob/main/docs/development.md" target="_blank" rel="noreferrer noopener">开发与构建 ↗</a>
+          <p>三层边界、命令行与图形启动器、页面元信息、本地预览、自动测试、性能基准和版本规则。</p>
+        </div>
+      </section>
+
+      <section class="doc-section" id="demo">
+        <p class="section-number">07</p>
+        <h2>现场示例</h2>
+        <p class="section-lead">下面这个 Base64 工具页完全由 Stump 用户代码写成，并在独立 iframe 中运行。它包含文本与文件输入、状态切换、原生控件和结果复制。</p>
+        <div class="demo-links">
+          <a href="./demos/base64-toolkit.html" target="_blank" rel="noreferrer noopener">打开完整页面 ↗</a>
+          <a href="https://github.com/helicbamboo/stump_engine/blob/main/examples/base64-toolkit.js" target="_blank" rel="noreferrer noopener">查看源码 ↗</a>
+        </div>
+        <div class="preview">
+          <iframe src="./demos/base64-toolkit.html" title="Base64 工具 · Stump Engine 现场示例" loading="eager"></iframe>
+        </div>
+        <p class="demo-note">它不是引擎的一部分，只是一个使用公开 API 和标准库写成的普通用户应用。</p>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-content">
+        <div class="footer-name">Stump Engine</div>
+        <p class="footer-lead">用 JavaScript 描述界面。组件独立，坐标全局，属性是更新函数。</p>
+        <nav class="footer-links" aria-label="页脚链接">
+          <a href="https://github.com/helicbamboo/stump_engine" target="_blank" rel="noreferrer noopener">GitHub</a>
+          <a href="https://www.npmjs.com/package/stump_engine" target="_blank" rel="noreferrer noopener">npm</a>
+          <a href="https://github.com/helicbamboo/stump_engine/blob/main/docs/guide.md" target="_blank" rel="noreferrer noopener">使用指南</a>
+          <a href="https://github.com/helicbamboo/stump_engine/blob/main/docs/reference.md" target="_blank" rel="noreferrer noopener">API 参考</a>
+        </nav>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    function copyText(text) {
+      if (navigator.clipboard?.writeText) {
+        return navigator.clipboard.writeText(text);
+      }
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.append(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      textarea.remove();
+      return copied ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+    }
+
+    document.querySelectorAll('.copy-button').forEach((button) => {
+      let timer = null;
+      button.addEventListener('click', () => {
+        const code = button.closest('.code-card').querySelector('code').textContent;
+        copyText(code)
+          .then(() => {
+            button.textContent = '已复制';
+          })
+          .catch(() => {
+            button.textContent = '失败';
+          })
+          .finally(() => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              button.textContent = '复制';
+            }, 1600);
+          });
+      });
+    });
+  </script>
+</body>
+</html>

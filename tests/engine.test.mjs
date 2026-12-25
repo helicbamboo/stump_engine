@@ -5,9 +5,11 @@ import {
   Component,
   FormulaError,
   Form,
+  InlineText,
   Input,
   Link,
   Native,
+  NativeList,
   Style,
   Text,
   copyObject,
@@ -31,7 +33,9 @@ import {
   Label,
   LinkButton,
   LinkText,
+  List,
   Panel,
+  RichText,
   StyleButton,
   copyComposite,
   setButtonStyle,
@@ -1130,6 +1134,150 @@ test('Text keeps explicit newlines and can opt out of wrapping', () => {
   }
 });
 
+test('InlineText is one leaf component with dynamic rich text measurements', () => {
+  const before = runtime.components.size;
+  const plain = new Text({
+    text: '<strong>abc</strong>',
+    fontSize: 10,
+    lineHeight: 1.5,
+    maxWidth: 200,
+  });
+  const rich = new InlineText({
+    text: '<strong>abc</strong>',
+    fontSize: 10,
+    lineHeight: 1.5,
+    maxWidth: 200,
+  });
+  const richWithBreak = new InlineText({
+    text: 'ab<br>cd',
+    fontSize: 10,
+    lineHeight: 1.5,
+  });
+
+  try {
+    assert.equal(runtime.components.size, before + 3);
+    assert.ok(rich instanceof Text);
+    assert.equal(getInternal(rich).renderKind, 'richText');
+    assert.equal(typeof rich.text, 'function');
+    assert.ok(rich.w() < plain.w());
+    assert.equal(rich.h(), 15);
+    assert.equal(richWithBreak.w(), 12);
+    assert.equal(richWithBreak.h(), 30);
+
+    rich.text = '<strong>abcdefghij</strong>';
+    assert.ok(rich.w() > 35);
+    rich.maxWidth = 35;
+    assert.equal(rich.w(), 35);
+    assert.equal(rich.h(), 30);
+    rich.w = 20;
+    assert.equal(rich.h(), 60);
+    rich.maxWidth = null;
+    rich.w = 100;
+    assert.equal(rich.w(), 100);
+  } finally {
+    cleanup(plain, rich, richWithBreak);
+  }
+});
+
+test('RichText applies standard library defaults while preserving update functions', () => {
+  const rich = new RichText('<code>const x = 1;</code>', {
+    maxWidth: 140,
+  });
+
+  try {
+    assert.ok(rich instanceof InlineText);
+    assert.equal(getInternal(rich).renderKind, 'richText');
+    assert.equal(rich.color(), '#122033');
+    assert.equal(rich.fontSize(), 14);
+    assert.equal(rich.lineHeight(), 1.4);
+    assert.equal(rich.pointerEvents(), 'auto');
+    assert.equal(rich.zIndex(), 4);
+    assert.equal(typeof rich.text, 'function');
+    assert.ok(rich.w() <= 140);
+
+    rich.text = '<strong>dynamic</strong>';
+    assert.equal(rich.text(), '<strong>dynamic</strong>');
+  } finally {
+    cleanup(rich);
+  }
+});
+
+test('NativeList is one leaf component with native ordered-list semantics', () => {
+  const before = runtime.components.size;
+  const stateList = new Box({
+    entries: ['第一项', '第二项'],
+  });
+  const list = new NativeList({
+    items: () => stateList.entries(),
+    ordered: true,
+    start: 3,
+    reversed: true,
+    maxWidth: 120,
+    fontSize: 14,
+    lineHeight: 1.5,
+  });
+
+  try {
+    assert.equal(runtime.components.size, before + 2);
+    assert.ok(list instanceof Native);
+    assert.equal(getInternal(list).renderKind, 'nativeList');
+    assert.equal(typeof list.items, 'function');
+    assert.deepEqual(list.items(), ['第一项', '第二项']);
+    assert.equal(list.ordered(), true);
+    assert.equal(list.start(), 3);
+    assert.equal(list.reversed(), true);
+    assert.ok(list.w() <= 120);
+    const heightTwo = list.h();
+    assert.ok(heightTwo > 0);
+
+    stateList.entries = ['一', '二', '三', '四'];
+    assert.deepEqual(list.items(), ['一', '二', '三', '四']);
+    assert.ok(list.h() > heightTwo);
+
+    const copy = list.copy();
+    assert.equal(copy.items().length, 4);
+    assert.equal(copy.ordered(), true);
+    assert.equal(copy.start(), 3);
+    assert.equal(copy.reversed(), true);
+    list.destroy();
+    assert.equal(runtime.components.has(copy), true);
+    copy.destroy();
+
+    assert.throws(
+      () => list.setText('ignored'),
+      /controlled by its items property/,
+    );
+  } finally {
+    cleanup(list, stateList);
+  }
+});
+
+test('List applies standard library defaults to NativeList', () => {
+  const list = new List(['甲', '乙'], {
+    ordered: true,
+    maxWidth: 160,
+  });
+
+  try {
+    assert.ok(list instanceof NativeList);
+    assert.equal(list.color(), '#122033');
+    assert.equal(list.fontSize(), 14);
+    assert.equal(list.lineHeight(), 1.4);
+    assert.equal(list.indent(), 24);
+    assert.equal(list.selectable(), true);
+    assert.equal(list.pointerEvents(), 'auto');
+    assert.equal(list.zIndex(), 4);
+    assert.equal(list.ordered(), true);
+    assert.ok(list.w() <= 160);
+
+    list.items = ['丙', '丁', '戊'];
+    assert.deepEqual(list.items(), ['丙', '丁', '戊']);
+    assert.ok(list.h() > 0);
+  } finally {
+    cleanup(list);
+  }
+});
+
 test('Component classes can compose independent components with create', () => {
   class Pair extends Component {
     constructor() {
@@ -1291,6 +1439,39 @@ test('global setDefaults validates keys and can be cleared', () => {
     plain.destroy();
   } finally {
     setDefaults({});
+  }
+});
+
+test('per-side border properties are ordinary component update functions', () => {
+  const state = new Box({
+    visible: false,
+    mode: 'override',
+  });
+  const box = new Box({
+    borderWidth: 2,
+    borderColor: '#111827',
+    borderBottomWidth: () =>
+      state.mode() === 'override' ? 4 : undefined,
+    borderBottomColor: '#dc2626',
+    borderLeftWidth: 0,
+  });
+
+  try {
+    assert.equal(box.borderWidth(), 2);
+    assert.equal(box.borderBottomWidth(), 4);
+    assert.equal(box.borderBottomColor(), '#dc2626');
+    assert.equal(box.borderLeftWidth(), 0);
+
+    state.mode = 'fallback';
+    assert.equal(box.borderBottomWidth(), undefined);
+
+    state.mode = 'override';
+    assert.equal(box.borderBottomWidth(), 4);
+
+    box.borderBottomWidth = () => 6;
+    assert.equal(box.borderBottomWidth(), 6);
+  } finally {
+    cleanup(state, box);
   }
 });
 

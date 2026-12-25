@@ -73,8 +73,18 @@ function estimateWrappedLineCount(line, wrapWidth, fontSize, letterSpacing) {
   return lines;
 }
 
-function estimateText(text, style = {}) {
+function getEstimatedContent(text, options = {}) {
   const content = String(text ?? '');
+  if (options.richText !== true) {
+    return content;
+  }
+  return content
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]*>/g, '');
+}
+
+function estimateText(text, style = {}, options = {}) {
+  const content = getEstimatedContent(text, options);
   const fontSize = Math.max(0, numeric(style.fontSize, 16));
   const lineHeight = Math.max(0, numeric(style.lineHeight, 1.35));
   const letterSpacing = numeric(style.letterSpacing, 0);
@@ -106,6 +116,56 @@ function estimateText(text, style = {}) {
   };
 }
 
+function normalizeListItems(items) {
+  if (!Array.isArray(items)) {
+    throw new TypeError('NativeList items must be an array.');
+  }
+  return items.map((item) => String(item ?? ''));
+}
+
+function listPadding(style) {
+  const value = style.paddingInlineStart ?? style.paddingLeft;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(0, value);
+  }
+  if (typeof value === 'string') {
+    const parsed = Number.parseFloat(value);
+    if (Number.isFinite(parsed)) {
+      return Math.max(0, parsed);
+    }
+  }
+  return 24;
+}
+
+function estimateList(items, style = {}, options = {}) {
+  const normalized = normalizeListItems(items);
+  const padding = listPadding(style);
+  const wrapWidth = wrapWidthOf(options.wrapWidth);
+  let naturalWidth = padding;
+  let height = 0;
+
+  for (let index = 0; index < normalized.length; index += 1) {
+    const item = normalized[index];
+    const natural = estimateText(item, style);
+    naturalWidth = Math.max(naturalWidth, padding + natural.width);
+    const contentWidth =
+      wrapWidth === null ? null : Math.max(1, wrapWidth - padding);
+    const wrapped = estimateText(item, {
+      ...style,
+      wrapWidth: contentWidth,
+    });
+    height += wrapped.height;
+  }
+
+  return {
+    width:
+      wrapWidth === null
+        ? Math.ceil(naturalWidth)
+        : Math.min(Math.ceil(naturalWidth), wrapWidth),
+    height: Math.max(height, estimateText('', style).height),
+  };
+}
+
 export class Runtime {
   constructor() {
     this.revision = 0;
@@ -117,6 +177,7 @@ export class Runtime {
     this.fixedPointFrames = [];
     this.fixedPointDepth = 0;
     this.metrics = null;
+    this.listMetrics = null;
     this.pendingLayoutInvalidation = false;
   }
 
@@ -391,15 +452,26 @@ export class Runtime {
     this.invalidateDependents(state);
   }
 
-  measureText(text, style = {}) {
+  measureText(text, style = {}, options = {}) {
     if (this.metrics) {
-      return this.metrics(text, style);
+      return this.metrics(text, style, options);
     }
-    return estimateText(text, style);
+    return estimateText(text, style, options);
   }
 
   setMetrics(metrics) {
     this.metrics = metrics;
+  }
+
+  measureList(items, style = {}, options = {}) {
+    if (this.listMetrics) {
+      return this.listMetrics(items, style, options);
+    }
+    return estimateList(items, style, options);
+  }
+
+  setListMetrics(metrics) {
+    this.listMetrics = metrics;
   }
 
   dependsOn(
