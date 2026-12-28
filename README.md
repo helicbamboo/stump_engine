@@ -6,7 +6,7 @@ Stump Engine 是一个用 JavaScript 直接描述界面的浏览器 UI 引擎。
 
 项目介绍页由 Stump 自己写成：<https://helicbamboo.github.io/stump_engine/>。
 
-当前版本是 `0.1.15`，仍属于早期原型。它已经能用于个人页面和内部项目，也通过了现代浏览器中的交互与生命周期测试，但还不是可以直接替换生产 UI 框架的成熟版本。项目已经发布到 npm registry，可以直接安装。
+当前版本是 `0.1.18`，仍属于早期原型。它已经能用于个人页面和内部项目，也通过了现代浏览器中的交互与生命周期测试，但还不是可以直接替换生产 UI 框架的成熟版本。项目已经发布到 npm registry，可以直接安装。
 
 ## 当前适合做什么
 
@@ -59,7 +59,7 @@ npm install stump_engine
 npm pack
 
 # 在用户项目
-npm install path/to/stump_engine-0.1.15.tgz
+npm install path/to/stump_engine-0.1.18.tgz
 ```
 
 包提供三个公开入口和一个构建命令：

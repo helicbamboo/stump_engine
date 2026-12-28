@@ -62,7 +62,7 @@ const boxFriends = new LinkText('朋友', { href: '#friends' })
 
 普通组件直接接定位方法。`Badge`、`LinkText`、`Button` 等组合类本身不是 `Component`，链式定位要接在主组件的 `.box` 上。如果之后只需要使用主组件，就把 `.box` 链式调用的结果保存下来；如果还需要访问整个组合对象，例如 `.label`、`.group` 或 `.copy()`，则先保存组合对象，再定位它的 `.box`。
 
-链式调用换行时，每个方法行与创建语句保持同一缩进，不再相对它额外缩进。单个固定样式可以直接接 `.setStyle(style)`；条件差异仍用全局 `setStyleWhen(target, condition, ...)` 成组表达，不塞进组件创建链。
+链式调用换行时，每个方法行与创建语句保持同一缩进，不再相对它额外缩进。单个目标可以直接接 `.setStyle(style)` 或 `.setStyleWhen(condition, style, styleNormal?)`；多个目标或 `Style` 本身再用全局函数。
 
 ## 用关系定位
 
@@ -137,15 +137,17 @@ badge.x = (self) => centerInX(card, self);
 普通状态和窄屏状态只差几个属性时，用一份 `Style` 描述那套差异，而不是每条属性各写一个三元表达式：
 
 ```js
-setStyleWhen(
-  title,
+const labelTitle = new Label('Rotor', {
+  fontSize: 48,
+})
+.setStyleWhen(
   isViewportNarrow,
-  new Style({ x: () => centerInX(header, title), fontSize: 32 }),
+  new Style({ x: (self) => centerInX(header, self), fontSize: 32 }),
   new Style({ x: 24, fontSize: 48 }),
 );
 ```
 
-条件样式推荐保持这种全局成组格式，不并入组件创建链。
+只有一个组件需要切换时，让条件样式直接跟在创建链上。多个组件需要一起切换时，把目标数组和样式交给全局 `setStyleWhen(targets, condition, styleNarrow, styleNormal)`；目标也可以是另一个 `Style`。
 
 多个组件需要一起切换时，把目标写成数组。共享的样式集合放进 `Style` 类或其派生类；整组需要一起显示、隐藏时用 `Group + setVisibleWhen`。`Style` 描述一组属性，`Group` 描述一组组件的集体显隐，两者都不是用来承载布局的容器。
 

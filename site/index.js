@@ -3,7 +3,6 @@ import {
   Native,
   Style,
   mount,
-  setStyleWhen,
   viewport,
   writeClipboardText,
 } from '../engine/index.js';
@@ -26,7 +25,7 @@ import {
   setVisibleWhen,
 } from '../stdlib/index.js';
 
-const VERSION = '0.1.15';
+const VERSION = '0.1.18';
 const MONO = 'Cascadia Mono, Consolas, "SFMono-Regular", monospace';
 const URL_REPO = 'https://github.com/helicbamboo/stump_engine';
 const URL_NPM = 'https://www.npmjs.com/package/stump_engine';
@@ -115,6 +114,13 @@ const getHeaderRight = () =>
   isSidebarVisible() ? getShellX() + SHELL_WIDTH : getContentX() + getContentWidth();
 const getHeaderInsetRight = () => viewport.w() - getHeaderRight();
 const getPreviewHeight = () => (isNarrow() ? 560 : 600);
+
+const styleContentText = new Style({
+  x: getContentX,
+  maxWidth: getContentWidth,
+  selectable: true,
+  pointerEvents: 'auto',
+});
 
 const boxBackground = new Box({
   anchorId: 'overview',
@@ -228,7 +234,7 @@ setStackY(
 );
 
 class SectionHeading {
-  constructor(id, number, title) {
+  constructor(id, number, title, previous, gap = 68) {
     this.labelNumber = new Label(number, {
       x: getContentX,
       fontFamily: MONO,
@@ -236,24 +242,18 @@ class SectionHeading {
       fontWeight: 700,
       letterSpacing: 1.1,
       color: COLORS.accent,
-      zIndex: 4,
-    });
+    })
+    .below(previous, gap);
 
     this.labelTitle = new Label(title, {
-      x: getContentX,
-      maxWidth: getContentWidth,
       fontSize: 28,
       fontWeight: 740,
       lineHeight: 1.25,
       color: COLORS.ink,
-      selectable: true,
-      pointerEvents: 'auto',
-      zIndex: 4,
     })
-    .below(this.labelNumber, 6);
-
-    setStyleWhen(
-      this.labelTitle,
+    .setStyle(styleContentText)
+    .below(this.labelNumber, 6)
+    .setStyleWhen(
       isNarrow,
       new Style({ fontSize: 24, lineHeight: 1.3 }),
     );
@@ -273,13 +273,7 @@ class SectionHeading {
 
 class CodeBlock {
   constructor(code, caption = '代码') {
-    const boxCopyState = new Box({
-      w: 0,
-      h: 0,
-      visible: false,
-      pointerEvents: 'none',
-      copyLabel: '复制',
-    });
+    const boxCopyState = new Box({ visible: false, copyLabel: '复制' });
     let timer = null;
 
     this.box = new Box({
@@ -295,7 +289,6 @@ class CodeBlock {
       fontSize: 11.5,
       fontWeight: 600,
       color: COLORS.codeMuted,
-      zIndex: 4,
     })
     .insideLeft(this.box, 16)
     .insideTop(this.box, 13);
@@ -349,7 +342,6 @@ class CodeBlock {
       overflowWrap: 'anywhere',
       selectable: true,
       pointerEvents: 'auto',
-      zIndex: 4,
     })
     .insideLeft(this.box, 16)
     .insideTop(this.box, 44);
@@ -367,23 +359,17 @@ const labelKicker = new Label(`STUMP ENGINE  ·  v${VERSION}`, {
   fontWeight: 650,
   letterSpacing: 1.2,
   color: COLORS.accent,
-  zIndex: 4,
 });
 
 const labelTitle = new Label('用 JavaScript 直接描述界面。', {
-  x: getContentX,
-  maxWidth: getContentWidth,
   fontSize: 46,
   fontWeight: 760,
   lineHeight: 1.12,
   color: COLORS.ink,
-  selectable: true,
-  pointerEvents: 'auto',
-  zIndex: 4,
 })
-.below(labelKicker, 12);
-setStyleWhen(
-  labelTitle,
+.setStyle(styleContentText)
+.below(labelKicker, 12)
+.setStyleWhen(
   isNarrow,
   new Style({ fontSize: 36, lineHeight: 1.16 }),
 );
@@ -391,18 +377,14 @@ setStyleWhen(
 const labelLead = new Label(
   'Stump Engine 是一个用 JavaScript 直接描述界面的浏览器 UI 引擎。组件是独立对象，几何使用全局坐标，属性通常保存为更新函数；引擎负责创建 DOM、应用样式、桥接事件，并追踪公式依赖。',
   {
-    x: getContentX,
-    maxWidth: getContentWidth,
     fontSize: 18,
     lineHeight: 1.75,
     color: COLORS.body,
-    selectable: true,
-    pointerEvents: 'auto',
-    zIndex: 4,
   },
-).below(labelTitle, 18);
-setStyleWhen(
-  labelLead,
+)
+.setStyle(styleContentText)
+.below(labelTitle, 18)
+.setStyleWhen(
   isNarrow,
   new Style({ fontSize: 15.5, lineHeight: 1.72 }),
 );
@@ -410,16 +392,13 @@ setStyleWhen(
 const labelIntroNote = new Label(
   '它没有内建的组件树，也没有局部坐标层。用户代码通常只导入引擎和标准库，不需要写 HTML 或 CSS。',
   {
-    x: getContentX,
-    maxWidth: getContentWidth,
     fontSize: 15.5,
     lineHeight: 1.78,
     color: COLORS.muted,
-    selectable: true,
-    pointerEvents: 'auto',
-    zIndex: 4,
   },
-).below(labelLead, 10);
+)
+.setStyle(styleContentText)
+.below(labelLead, 10);
 
 const boxVersionNote = new Box({
   x: getContentX,
@@ -439,26 +418,27 @@ labelVersionNote
 .insideTop(boxVersionNote, 16);
 boxVersionNote.h = () => bottomEdge(labelVersionNote, 16) - boxVersionNote.y();
 
-const sectionInstall = new SectionHeading('install', '01', '安装与运行');
-sectionInstall.labelNumber.below(boxVersionNote, 68);
+const sectionInstall = new SectionHeading('install', '01', '安装与运行', boxVersionNote);
 
 const labelInstallLead = new Label('直接从 npm 安装引擎和标准库：', {
-  x: getContentX,
-  maxWidth: getContentWidth,
   fontSize: 15,
   lineHeight: 1.78,
   color: COLORS.body,
-  selectable: true,
-  pointerEvents: 'auto',
-  zIndex: 4,
-}).below(sectionInstall.labelTitle, 12);
+})
+.setStyle(styleContentText)
+.below(sectionInstall.labelTitle, 12);
+
+function createParagraph(text, previous, gap = 16) {
+  const label = labelInstallLead.copy().below(previous, gap);
+  label.text = text;
+  return label;
+}
 
 const boxCodeInstall = new CodeBlock('npm install stump_engine', '终端')
 .box
 .below(labelInstallLead, 16);
 
-const labelInstallRun = labelInstallLead.copy().below(boxCodeInstall, 18);
-labelInstallRun.text = '安装后，把任意普通 JavaScript 文件作为入口，交给构建命令：';
+const labelInstallRun = createParagraph('安装后，把任意普通 JavaScript 文件作为入口，交给构建命令：', boxCodeInstall, 18);
 
 const boxCodeBuild = new CodeBlock(
   [
@@ -470,115 +450,91 @@ const boxCodeBuild = new CodeBlock(
 .box
 .below(labelInstallRun, 16);
 
-const labelInstallBuild = labelInstallLead.copy().below(boxCodeBuild, 16);
-labelInstallBuild.text = '默认输出 dist/<入口名>.html。产物内联了 JavaScript，不需要 Node.js、端口或常驻服务，可以通过 file:// 直接打开。包同时提供三个公开入口：stump_engine、stump_engine/stdlib 和 stump_engine/build；前两个分别对应引擎与标准库，最后一个导出 buildHtml()。';
+const labelInstallBuild = createParagraph('默认输出 dist/<入口名>.html。产物内联了 JavaScript，不需要 Node.js、端口或常驻服务，可以通过 file:// 直接打开。包同时提供三个公开入口：stump_engine、stump_engine/stdlib 和 stump_engine/build；前两个分别对应引擎与标准库，最后一个导出 buildHtml()。', boxCodeBuild);
 
-const labelInstallRepo = labelInstallLead.copy().below(labelInstallBuild, 10);
-labelInstallRepo.text = '在仓库内开发时，可以运行 npm run launcher 打开图形启动器，运行 npm run build 构建公开示例，运行 npm run build:site 生成这份文档页和示例，运行 npm run dev 启动只用于预览的本地服务。';
+const labelInstallRepo = createParagraph('在仓库内开发时，可以运行 npm run launcher 打开图形启动器，运行 npm run build 构建公开示例，运行 npm run build:site 生成这份文档页和示例，运行 npm run dev 启动只用于预览的本地服务。', labelInstallBuild, 10);
 
-const sectionModel = new SectionHeading('model', '02', '核心模型');
-sectionModel.labelNumber.below(labelInstallRepo, 68);
+const sectionModel = new SectionHeading('model', '02', '核心模型', labelInstallRepo);
 
-const labelModelLead = labelInstallLead.copy().below(sectionModel.labelTitle, 12);
-labelModelLead.text = '这套体系只有几条规则，界面、状态、样式和复用都沿着它们展开。';
+const labelModelLead = createParagraph('这套体系只有几条规则，界面、状态、样式和复用都沿着它们展开。', sectionModel.labelTitle, 12);
 
 const labelSubheadingProperties = new Label('属性是更新函数', {
-  x: getContentX,
-  maxWidth: getContentWidth,
   fontSize: 18.5,
   fontWeight: 700,
   lineHeight: 1.4,
   color: COLORS.ink,
-  selectable: true,
-  pointerEvents: 'auto',
-  zIndex: 4,
-}).below(labelModelLead, 26);
+})
+.setStyle(styleContentText)
+.below(labelModelLead, 26);
 
-const labelModelProperties = labelInstallLead.copy()
-.below(labelSubheadingProperties, 8);
-labelModelProperties.text = '普通属性保存更新函数：a.x 是函数，a.x() 才得到当前数值；写 a.x = () => 5 + 0.1 * viewport.w() 表示它怎样随窗口变化。直接赋值 a.x = 16 会写成恒返回 16 的更新函数。公式读取过的属性会被自动记录为依赖，其中任意属性变化后，下一次读取或渲染时才重新计算；求值过程必须保持纯净。';
+const labelModelProperties = createParagraph('普通属性保存更新函数：a.x 是函数，a.x() 才得到当前数值；写 a.x = () => 5 + 0.1 * viewport.w() 表示它怎样随窗口变化。直接赋值 a.x = 16 会写成恒返回 16 的更新函数。公式读取过的属性会被自动记录为依赖，其中任意属性变化后，下一次读取或渲染时才重新计算；求值过程必须保持纯净。', labelSubheadingProperties, 8);
 
 class Subsection {
-  constructor(previous, gap, title, body) {
+  constructor(previous, title, body, gap = 30) {
     this.labelTitle = labelSubheadingProperties.copy()
     .below(previous, gap);
     this.labelTitle.text = title;
 
-    this.labelBody = labelInstallLead.copy()
-    .below(this.labelTitle, 8);
-    this.labelBody.text = body;
+    this.labelBody = createParagraph(body, this.labelTitle, 8);
   }
 }
 
 const subsectionCoordinates = new Subsection(
   labelModelProperties,
-  30,
   '全局坐标，没有组件树',
   '每个可渲染组件都用全局的 x()、y()、w()、h() 描述几何。组件彼此独立，定位公式直接引用其他组件：below(header, 24) 表示在 header 下方 24px，centerInY(header, title) 表示垂直居中在 header 内。创建一个容器往往只是为了得到一个可引用的定位参考，并不会建立父子布局关系。',
 );
 
 const subsectionPages = new Subsection(
   subsectionCoordinates.labelBody,
-  30,
   '页面是收集起来的组件组',
   'Group.startCollect() 会收集之后创建的组件，endCollect() 结束收集；对另一个组调用 startCollect() 会自动结束上一段。页面、弹窗和共享内容都使用同一机制：一个 Group 可以直接充当页面组，跨页常驻的顶栏、提示层则放在收集区间之外，或放进独立的共享组。',
 );
 
 const subsectionState = new Subsection(
   subsectionPages.labelBody,
-  30,
   '状态、样式与复用',
   '多个组件共同依赖一个状态时，修改状态，让读取它的更新函数自动推出界面；只影响本次操作的局部变化，也可以直接在事件处理器里修改组件属性。Style 描述一组可复用或按条件切换的属性，通过 setStyle() 与 setStyleWhen() 套用到组件；Group 负责一组组件的集体显隐；普通 JavaScript 类用于确实会重复创建、并且内部包含多个组件的界面单元。复制提供 copy()、copyMirror() 和 copySnapshot() 三种语义，分别对应重建副本、固定跟随源属性的模板投影，以及独立快照。',
 );
 
-const sectionAuthoring = new SectionHeading('authoring', '03', '写页面的方式');
-sectionAuthoring.labelNumber.below(subsectionState.labelBody, 68);
+const sectionAuthoring = new SectionHeading('authoring', '03', '写页面的方式', subsectionState.labelBody);
 
-const labelAuthoringLead = labelInstallLead.copy()
-.below(sectionAuthoring.labelTitle, 12);
-labelAuthoringLead.text = '写 Stump 时，先像向别人介绍页面那样，说清楚有哪些东西、各自在哪里、依赖谁、什么时候改变，再把每一句话换成组件和属性更新函数。';
+const labelAuthoringLead = createParagraph('写 Stump 时，先像向别人介绍页面那样，说清楚有哪些东西、各自在哪里、依赖谁、什么时候改变，再把每一句话换成组件和属性更新函数。', sectionAuthoring.labelTitle, 12);
 
 const subsectionDescribe = new Subsection(
   labelAuthoringLead,
-  26,
   '先把页面说清楚',
   '例如描述一个顶栏：顶栏占满窗口宽度、高 56、白底、贴在窗口顶部；标题距顶栏左边 24、在顶栏里垂直居中、加粗；「朋友」距顶栏右边 24、同样垂直居中，并链接到朋友区域。把这段描述直接换成代码，就是创建顶栏和文字，再用 insideLeft(header, 24)、centerInY(header)、insideRight(header, 24) 写出它们的关系。标题字号改变后，居中位置会自动跟着改变。',
+  26,
 );
 
 const subsectionChain = new Subsection(
   subsectionDescribe.labelBody,
-  30,
   '创建时直接链式',
-  '定位方法会修改并返回当前组件，所以关系直接从创建表达式开始写：普通组件在构造调用后接 .insideLeft()、.centerInY() 等方法；Badge、LinkText、Button 等组合类从主组件的 .box 接。只使用主组件时，可以直接保存链式结果；如果还要访问整个组合对象，则先保存组合对象再定位 .box。换行时各方法与创建语句保持同一缩进，不再额外缩进；单个固定样式可以直接接 .setStyle(style)，条件差异仍用全局 setStyleWhen(target, condition, ...) 成组表达。',
+  '定位方法会修改并返回当前组件，所以关系直接从创建表达式开始写：普通组件在构造调用后接 .insideLeft()、.centerInY() 等方法；Badge、LinkText、Button 等组合类从主组件的 .box 接。只使用主组件时，可以直接保存链式结果；如果还要访问整个组合对象，则先保存组合对象再定位 .box。换行时各方法与创建语句保持同一缩进，不再额外缩进；单个目标可以直接接 .setStyle(style) 或 .setStyleWhen(condition, style, styleNormal?)，多个目标或 Style 本身再用全局函数。',
 );
 
 const subsectionRelations = new Subsection(
   subsectionChain.labelBody,
-  30,
   '用关系定位',
   '位置尽量写成组件之间的关系，而不是一串像素算术：card.box.x = () => rightOf(sidebar, 24)、card.box.y = () => below(header, 32)、labelInput.insideLeft(panel, 16).centerInY(rowInput)。宽度由左右边缘共同决定时，直接让宽度依赖这两个边缘；面板高度需要由内部内容决定时，让它依赖最后一个组件的底部减去面板顶部，不要重新累加一遍已经由 below() 摆放过的间距。只有公式确实引用自身、而公共偏移可以在代数上消掉时，才使用 fixedPoint() 标出这种伪循环。',
 );
 
 const subsectionConditions = new Subsection(
   subsectionRelations.labelBody,
-  30,
   '用条件样式和组合表达变化',
-  '普通状态和窄屏状态只差几个属性时，用一份 Style 描述那套差异，再交给 setStyleWhen(target, condition, styleNarrow, styleNormal)。多个组件需要一起切换时，把 target 写成数组。需要整组显示或隐藏时，用 Group 和 setVisibleWhen(group, condition)。Style 与 Group 都不是布局容器：前者描述属性集合，后者描述组件的集体显隐，不改变组件之间的独立关系。',
+  '普通状态和窄屏状态只差几个属性时，用一份 Style 描述那套差异，再通过组件的 .setStyleWhen(condition, styleNarrow, styleNormal) 或全局 setStyleWhen(target, condition, styleNarrow, styleNormal) 套用。多个组件需要一起切换时，把 target 写成数组。需要整组显示或隐藏时，用 Group 和 setVisibleWhen(group, condition)。Style 与 Group 都不是布局容器：前者描述属性集合，后者描述组件的集体显隐，不改变组件之间的独立关系。',
 );
 
 const subsectionReuse = new Subsection(
   subsectionConditions.labelBody,
-  30,
   '按需要复用',
   '页面通常只需要模块级组件、变量和普通函数，不必先包成类。只重复一个值就写普通函数，只重复一组外观就写 Style，只需要一起显隐或批量修改样式就用 Group 或数组；只有确实会重复创建多个组件的界面单元，才封装成普通 JavaScript 类，例如标准库的 Button 或自定义的 ProjectCard。setStackX() 和 setStackY() 可以给一组组件写入统一的排列关系，但它们同样不创建容器或游标。',
 );
 
-const sectionExample = new SectionHeading('example', '04', '最短示例');
-sectionExample.labelNumber.below(subsectionReuse.labelBody, 68);
+const sectionExample = new SectionHeading('example', '04', '最短示例', subsectionReuse.labelBody);
 
-const labelExampleLead = labelInstallLead.copy()
-.below(sectionExample.labelTitle, 12);
-labelExampleLead.text = '一个跟随窗口移动的方块，以及始终贴在它右边的文字：';
+const labelExampleLead = createParagraph('一个跟随窗口移动的方块，以及始终贴在它右边的文字：', sectionExample.labelTitle, 12);
 
 const boxCodeExample = new CodeBlock(
   [
@@ -604,15 +560,11 @@ const boxCodeExample = new CodeBlock(
 .box
 .below(labelExampleLead, 16);
 
-const labelExampleAfter = labelInstallLead.copy().below(boxCodeExample, 16);
-labelExampleAfter.text = 'box.x 是更新函数，box.x() 才得到当前值。label 只依赖 box 和窗口宽度：窗口变宽时方块右移，文字跟着移动；改变方块位置时，文字也会自动跟过去。这里没有选择器、盒模型、局部坐标或组件树。';
+const labelExampleAfter = createParagraph('box.x 是更新函数，box.x() 才得到当前值。label 只依赖 box 和窗口宽度：窗口变宽时方块右移，文字跟着移动；改变方块位置时，文字也会自动跟过去。这里没有选择器、盒模型、局部坐标或组件树。', boxCodeExample);
 
-const sectionBoundaries = new SectionHeading('boundaries', '05', '工程边界');
-sectionBoundaries.labelNumber.below(labelExampleAfter, 68);
+const sectionBoundaries = new SectionHeading('boundaries', '05', '工程边界', labelExampleAfter);
 
-const labelBoundariesLead = labelInstallLead.copy()
-.below(sectionBoundaries.labelTitle, 12);
-labelBoundariesLead.text = '这是用于验证设计思想的可用原型，不是可以直接替换生产 UI 框架的成熟版本。下面这些限制属于当前版本的真实边界：';
+const labelBoundariesLead = createParagraph('这是用于验证设计思想的可用原型，不是可以直接替换生产 UI 框架的成熟版本。下面这些限制属于当前版本的真实边界：', sectionBoundaries.labelTitle, 12);
 
 const listBoundaryItems = new List(
   [
@@ -636,15 +588,11 @@ const listBoundaryItems = new List(
   },
 );
 
-const labelBoundariesAfter = labelInstallLead.copy()
-.below(listBoundaryItems, 16);
-labelBoundariesAfter.text = '在这些边界内，它已经适合个人页面、内部工具和可独立打开的本地 HTML。混合已有体系时，推荐以 Stump 为主来描述页面，再把 canvas、iframe 等原生叶节点通过 Native 接入。';
+const labelBoundariesAfter = createParagraph('在这些边界内，它已经适合个人页面、内部工具和可独立打开的本地 HTML。混合已有体系时，推荐以 Stump 为主来描述页面，再把 canvas、iframe 等原生叶节点通过 Native 接入。', listBoundaryItems);
 
-const sectionDocs = new SectionHeading('docs', '06', '文档入口');
-sectionDocs.labelNumber.below(labelBoundariesAfter, 68);
+const sectionDocs = new SectionHeading('docs', '06', '文档入口', labelBoundariesAfter);
 
-const labelDocsLead = labelInstallLead.copy().below(sectionDocs.labelTitle, 12);
-labelDocsLead.text = '首页只介绍整体模型；具体写法、接口和开发流程在仓库文档里。';
+const labelDocsLead = createParagraph('首页只介绍整体模型；具体写法、接口和开发流程在仓库文档里。', sectionDocs.labelTitle, 12);
 
 const linkDocGuide = new LinkText(DOC_ENTRIES[0].title, {
   href: DOC_ENTRIES[0].href,
@@ -656,7 +604,6 @@ const linkDocGuide = new LinkText(DOC_ENTRIES[0].title, {
   fontSize: 16.5,
   fontWeight: 700,
   lineHeight: 1.5,
-  zIndex: 4,
 });
 linkDocGuide.box.below(labelDocsLead, 22);
 
@@ -678,11 +625,9 @@ for (const docEntry of DOC_ENTRIES.slice(1)) {
   labelDocLast = labelDocItem;
 }
 
-const sectionDemo = new SectionHeading('demo', '07', '现场示例');
-sectionDemo.labelNumber.below(labelDocLast, 68);
+const sectionDemo = new SectionHeading('demo', '07', '现场示例', labelDocLast);
 
-const labelDemoLead = labelInstallLead.copy().below(sectionDemo.labelTitle, 12);
-labelDemoLead.text = '下面这个 Base64 工具页完全由 Stump 用户代码写成，并在独立 iframe 中运行。它包含文本与文件输入、状态切换、原生控件和结果复制。';
+const labelDemoLead = createParagraph('下面这个 Base64 工具页完全由 Stump 用户代码写成，并在独立 iframe 中运行。它包含文本与文件输入、状态切换、原生控件和结果复制。', sectionDemo.labelTitle, 12);
 
 const linkDemoOpen = new LinkText('打开完整页面 ↗', {
   href: URL_DEMO,
@@ -693,7 +638,6 @@ const linkDemoOpen = new LinkText('打开完整页面 ↗', {
   hoverColor: COLORS.accentDark,
   fontSize: 14,
   fontWeight: 650,
-  zIndex: 4,
 });
 linkDemoOpen.box.below(labelDemoLead, 16);
 
@@ -754,7 +698,6 @@ const labelFooterName = new Label('Stump Engine', {
   fontSize: 18,
   fontWeight: 720,
   color: COLORS.footerText,
-  zIndex: 4,
 }).insideTop(boxFooter, 28);
 
 const labelFooterLead = labelInstallLead.copy().below(labelFooterName, 8);
@@ -771,7 +714,6 @@ const linkFooterGithub = new LinkText('GitHub', {
   hoverColor: COLORS.footerAccent,
   fontSize: 13,
   fontWeight: 500,
-  zIndex: 4,
 });
 
 const linkFooterNpm = linkFooterGithub.copy();

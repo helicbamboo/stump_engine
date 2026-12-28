@@ -185,7 +185,7 @@ setDefaults({
 });
 ```
 
-它只影响调用之后创建的组件，不修改已经存在的组件。再次调用会替换整张全局默认表，调用 `setDefaults({})` 可以清空。属性优先级从低到高是：组件类型默认、全局默认、当前对象通过 `this.setDefaults()` 设置的默认、本次创建时显式传入的选项。
+`setDefaults()` 可以多次调用。每次调用只影响之后创建的组件，不修改已经存在的组件，并用新内容替换整张全局默认表；调用 `setDefaults({})` 可以清空。属性优先级从低到高是：组件类型默认、全局默认、当前对象通过 `this.setDefaults()` 设置的默认、本次创建时显式传入的选项。
 
 `Component` 仍是基础组件和自定义单一组件的基类。它提供生命周期与复制方法，也提供 `create()`、`setDefaults()`、`own()` 和 `listen()`，但这些工具不会改变全局坐标或渲染关系。
 
@@ -258,7 +258,7 @@ setStyle(button.box, compactButtonStyle);
 
 ## 条件样式与 `setStyleWhen()`
 
-`setStyleWhen(target, condition, style, styleNormal?)` 在同一个调用里描述普通样式和条件下的覆盖样式。`condition` 是普通更新函数，`style` 和可选的 `styleNormal` 都是 `Style` 实例，目标可以是组件、另一个 `Style`，或由它们组成的一层数组：
+`setStyleWhen(target, condition, style, styleNormal?)` 在同一个调用里描述普通样式和条件下的覆盖样式。`condition` 是普通更新函数，`style` 和可选的 `styleNormal` 都是 `Style` 实例，目标可以是组件、另一个 `Style`，或由它们组成的一层数组。单个组件也可以直接调用 `component.setStyleWhen(condition, style, styleNormal?)`，参数相同但不再传入目标：
 
 ```js
 import { Style, setStyleWhen } from 'stump_engine';
@@ -266,8 +266,10 @@ import { isViewportNarrow } from 'stump_engine/stdlib';
 
 const styleTitleNarrow = new Style({ fontSize: 32 });
 
-// 普通状态已经设好，只在窄屏时覆盖 title 的属性。
-setStyleWhen(title, isViewportNarrow, styleTitleNarrow);
+// 普通状态已经设好，只在窄屏时覆盖标题自身的属性。
+labelTitle.setStyleWhen(isViewportNarrow, styleTitleNarrow);
+
+// 多个目标一起切换时使用全局函数。
 setStyleWhen([title, subtitle], isViewportNarrow, styleHeadingNarrow);
 ```
 
@@ -520,7 +522,7 @@ const boxFriends = new LinkText('朋友', { href: '#friends' })
 
 如果之后还需要访问整个组合对象，例如 `friends.label`、`friends.group` 或 `friends.copy()`，就先保存 `new LinkText(...)`，再定位 `friends.box`；不要为了链式调用丢掉后续还要使用的组合对象。
 
-定位方法有 `below(reference, gap?)`、`above(reference, gap?)`、`leftOf(reference, gap?)`、`rightOf(reference, gap?)`、`insideLeft(reference, padding?)`、`insideRight(reference, padding?)`、`insideTop(reference, padding?)`、`insideBottom(reference, padding?)`、`centerInX(reference)` 和 `centerInY(reference)`。`gap` 与 `padding` 可以是数值或读取当前值的更新函数，例如 `.below(anchor, getSectionPadding)`。这些方法仍然只是给普通属性写入更新函数，不创建游标、容器或组件树，也没有“上一个组件”。`setStyle(style)` 可以直接放进创建链；`setStyleWhen(condition, style, styleNormal?)` 也可以作为组件方法调用，但条件差异在写作指南中推荐使用全局 `setStyleWhen(target, condition, ...)` 成组表达。它们都不依赖标准库。
+定位方法有 `below(reference, gap?)`、`above(reference, gap?)`、`leftOf(reference, gap?)`、`rightOf(reference, gap?)`、`insideLeft(reference, padding?)`、`insideRight(reference, padding?)`、`insideTop(reference, padding?)`、`insideBottom(reference, padding?)`、`centerInX(reference)` 和 `centerInY(reference)`。`gap` 与 `padding` 可以是数值或读取当前值的更新函数，例如 `.below(anchor, getSectionPadding)`。这些方法仍然只是给普通属性写入更新函数，不创建游标、容器或组件树，也没有“上一个组件”。`setStyle(style)` 和 `setStyleWhen(condition, style, styleNormal?)` 都可以直接放进单个组件的创建链；多个目标或 `Style` 对象之间的条件复制仍使用全局 `setStyleWhen(target, ...)`。这些能力都不依赖标准库。
 
 `setStackX(items, options?)` 和 `setStackY(items, options?)` 给一组组件写入普通的位置更新函数，并返回一个只描述这组组件整体几何的 `Style`。它不创建容器、游标或组件树；返回值的 `x()`、`y()`、`w()`、`h()` 可以继续作为外层布局的起点或成员：
 
