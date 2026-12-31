@@ -63,11 +63,10 @@ test('packed package installs and builds a page outside the repository', async (
     );
     await writeFile(
       path.join(userDirectory, 'page.js'),
-      `import { Box, mount } from 'stump_engine';
-import { Label } from 'stump_engine/stdlib';
+      `import { Box, Text, mount } from 'stump_engine';
 
 const box = new Box({ x: 10, y: 10, w: 100, h: 40 });
-const label = new Label('external package');
+const label = new Text({ text: 'external package' });
 label.x = () => box.x() + 8;
 label.y = () => box.y() + 8;
 
@@ -77,14 +76,15 @@ mount();
     );
     await writeFile(
       path.join(userDirectory, 'check-exports.mjs'),
-      `import { Box, InlineText } from 'stump_engine';
-import { Label, RichText } from 'stump_engine/stdlib';
+      `import { Box, InlineText, Svg, Text } from 'stump_engine';
+import { RichText } from 'stump_engine/stdlib';
 import { buildHtml } from 'stump_engine/build';
 
 if (
   typeof Box !== 'function'
   || typeof InlineText !== 'function'
-  || typeof Label !== 'function'
+  || typeof Svg !== 'function'
+  || typeof Text !== 'function'
   || typeof RichText !== 'function'
 ) {
   throw new Error('component exports are unavailable');

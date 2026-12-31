@@ -61,6 +61,9 @@ export async function buildHtml({
     minify,
     legalComments: 'none',
     logLevel: 'silent',
+    loader: {
+      '.svg': 'text',
+    },
   });
 
   const moduleCode = bundle.outputFiles?.[0]?.text;

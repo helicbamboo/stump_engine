@@ -96,24 +96,37 @@ function destroyPair(first, second) {
   second.destroy();
 }
 
-export class Label extends Text {
-  constructor(textOrOptions = '', options = {}) {
-    super();
-    const opts = readText(textOrOptions, options);
-    const defaults = {
-      color: theme.colorText,
-      fontFamily: theme.fontText,
-      fontSize: 14,
-      fontWeight: 400,
-      lineHeight: 1.4,
-      letterSpacing: 0,
-      align: 'left',
-      pointerEvents: 'none',
-      selectable: false,
-      zIndex: 4,
-    };
-    applyDefaults(this, defaults, opts);
-  }
+const WIDGET_TEXT_DEFAULTS = {
+  color: theme.colorText,
+  fontFamily: theme.fontText,
+  fontSize: 14,
+  fontWeight: 400,
+  lineHeight: 1.4,
+  letterSpacing: 0,
+  align: 'left',
+  pointerEvents: 'none',
+  selectable: false,
+  zIndex: 4,
+};
+
+const FIELD_INPUT_DEFAULTS = {
+  h: 42,
+  background: '#f8fafc',
+  color: theme.colorText,
+  placeholderColor: '#8b98aa',
+  borderColor: '#c8d3e1',
+  focusColor: 'rgba(37, 99, 235, 0.32)',
+  zIndex: 4,
+};
+
+function createWidgetText(textOrOptions = '', options = {}) {
+  const text = new Text();
+  applyDefaults(
+    text,
+    WIDGET_TEXT_DEFAULTS,
+    readText(textOrOptions, options),
+  );
+  return text;
 }
 
 export class RichText extends InlineText {
@@ -158,54 +171,6 @@ export class List extends NativeList {
         zIndex: 4,
       },
       opts,
-    );
-  }
-}
-
-export class Panel extends Box {
-  constructor(options = {}) {
-    super();
-    applyDefaults(
-      this,
-      {
-        w: 280,
-        h: 160,
-        background: theme.colorSurface,
-        borderColor: theme.colorBorder,
-        borderWidth: 1,
-        radius: 0,
-        shadow: '0 10px 30px rgba(15, 23, 42, 0.07)',
-        zIndex: 1,
-      },
-      options || {},
-    );
-  }
-}
-
-export class InputText extends Input {
-  constructor(options = {}) {
-    super();
-    applyDefaults(
-      this,
-      {
-        w: 220,
-        h: 42,
-        background: '#f8fafc',
-        color: theme.colorText,
-        placeholderColor: '#8b98aa',
-        borderColor: '#c8d3e1',
-        borderWidth: 1,
-        radius: 0,
-        paddingX: 12,
-        paddingY: 0,
-        fontFamily: theme.fontText,
-        fontSize: 14,
-        fontWeight: 500,
-        focusColor: 'rgba(37, 99, 235, 0.32)',
-        zIndex: 4,
-        cursor: 'text',
-      },
-      options || {},
     );
   }
 }
@@ -632,8 +597,9 @@ export class Field {
       y,
       ...inputOptions
     } = opts;
-    const box = new InputText(inputOptions);
-    const label = new Label(labelText);
+    const box = new Input();
+    applyDefaults(box, FIELD_INPUT_DEFAULTS, inputOptions);
+    const label = createWidgetText(labelText);
     box.label = label;
     label.box = box;
     this.box = box;
@@ -667,7 +633,7 @@ export class Badge {
   constructor(textOrOptions = '', options = {}) {
     const opts = readText(textOrOptions, options);
     const box = new Box();
-    const label = new Label();
+    const label = createWidgetText();
     box.label = label;
     label.box = box;
     this.box = box;
@@ -814,7 +780,7 @@ export class Button {
   constructor(textOrOptions = {}, options = {}) {
     const opts = readText(textOrOptions, options);
     const box = new ButtonBox();
-    const label = new Label();
+    const label = createWidgetText();
     box.label = label;
     label.box = box;
     this.box = box;
@@ -917,81 +883,11 @@ export function setButtonStyle(button, style) {
   return button;
 }
 
-export class LinkText {
-  constructor(textOrOptions = '', options = {}) {
-    const opts = readText(textOrOptions, options);
-    const box = new Link();
-    const label = new Label();
-    box.label = label;
-    label.box = box;
-    this.box = box;
-    this.label = label;
-
-    const boxDefaults = {
-      color: theme.colorText,
-      hoverColor: theme.colorPrimary,
-      paddingX: 0,
-      paddingY: 0,
-      minWidth: 0,
-      minHeight: 0,
-      zIndex: 4,
-      focusColor: 'rgba(37, 99, 235, 0.38)',
-    };
-    applyDefaults(box, boxDefaults, omitOptions(opts, LABEL_KEYS));
-    applyDefaults(
-      label,
-      {
-        fontFamily: theme.fontText,
-        fontSize: 14,
-        fontWeight: 400,
-        fontStyle: 'normal',
-        lineHeight: 1.4,
-        letterSpacing: 0,
-        align: 'left',
-      },
-      pickOptions(opts, LABEL_KEYS),
-    );
-    label.pointerEvents = 'none';
-    label.color = (self) =>
-      (self.box.hovered() ? self.box.hoverColor() : self.box.color());
-    label.zIndex = (self) => self.box.zIndex() + 1;
-    label.visible = (self) => self.box.visible();
-    if (opts.ariaLabel === undefined && !hasDefault('ariaLabel')) {
-      box.ariaLabel = (self) => String(self.label.text() ?? '');
-    }
-    if (opts.w === undefined && !hasDefault('w')) {
-      box.w = (self) =>
-        Math.max(
-          self.minWidth(),
-          self.label.w() + self.paddingX() * 2,
-        );
-    }
-    if (opts.h === undefined && !hasDefault('h')) {
-      box.h = (self) =>
-        Math.max(
-          self.minHeight(),
-          self.label.h() + self.paddingY() * 2,
-        );
-    }
-    label.x = (self) => centerInX(self.box, self);
-    label.y = (self) => centerInY(self.box, self);
-    this.group = new Group(this);
-  }
-
-  copy(factory) {
-    return copyComposite(this, factory ?? (() => new LinkText()));
-  }
-
-  destroy() {
-    destroyPair(this.box, this.label);
-  }
-}
-
 export class LinkButton {
   constructor(textOrOptions = {}, options = {}) {
     const opts = readText(textOrOptions, options);
     const box = new Link();
-    const label = new Label();
+    const label = createWidgetText();
     box.label = label;
     label.box = box;
     this.box = box;

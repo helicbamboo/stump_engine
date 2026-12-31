@@ -24,6 +24,7 @@ export {
   Link,
   Native,
   NativeList,
+  Svg,
   Text,
   viewport,
 } from './core/primitives.js';

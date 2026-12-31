@@ -26,12 +26,23 @@ function groupState(group) {
   return state;
 }
 
-function scanMember(value, owner, ownTargets, children, visited, isRoot) {
+function scanMember(
+  value,
+  owner,
+  ownTargets,
+  children,
+  visited,
+  excluded,
+  isRoot,
+) {
   if (value === null || typeof value !== 'object') {
     return;
   }
+  if (excluded.has(value)) {
+    return;
+  }
   if (value instanceof Group) {
-    if (value !== owner) {
+    if (value !== owner && groupState(value).active) {
       children.add(value);
     }
     return;
@@ -43,11 +54,22 @@ function scanMember(value, owner, ownTargets, children, visited, isRoot) {
     }
     ownTargets.add(value);
     for (const item of stackItems) {
-      scanMember(item, owner, ownTargets, children, visited, false);
+      scanMember(
+        item,
+        owner,
+        ownTargets,
+        children,
+        visited,
+        excluded,
+        false,
+      );
     }
     return;
   }
   if (value instanceof Component) {
+    if (value.isDestroyed()) {
+      return;
+    }
     ownTargets.add(value);
     return;
   }
@@ -58,14 +80,38 @@ function scanMember(value, owner, ownTargets, children, visited, isRoot) {
 
   if (Array.isArray(value) || value instanceof Set) {
     for (const item of value) {
-      scanMember(item, owner, ownTargets, children, visited, false);
+      scanMember(
+        item,
+        owner,
+        ownTargets,
+        children,
+        visited,
+        excluded,
+        false,
+      );
     }
     return;
   }
   if (value instanceof Map) {
     for (const [key, item] of value) {
-      scanMember(key, owner, ownTargets, children, visited, false);
-      scanMember(item, owner, ownTargets, children, visited, false);
+      scanMember(
+        key,
+        owner,
+        ownTargets,
+        children,
+        visited,
+        excluded,
+        false,
+      );
+      scanMember(
+        item,
+        owner,
+        ownTargets,
+        children,
+        visited,
+        excluded,
+        false,
+      );
     }
     return;
   }
@@ -74,7 +120,7 @@ function scanMember(value, owner, ownTargets, children, visited, isRoot) {
     const groupDescriptor = Object.getOwnPropertyDescriptor(value, 'group');
     const nestedGroup = groupDescriptor?.value;
     if (nestedGroup instanceof Group) {
-      if (nestedGroup !== owner) {
+      if (nestedGroup !== owner && groupState(nestedGroup).active) {
         children.add(nestedGroup);
       }
       return;
@@ -93,6 +139,7 @@ function scanMember(value, owner, ownTargets, children, visited, isRoot) {
         ownTargets,
         children,
         visited,
+        excluded,
         false,
       );
     }
@@ -100,7 +147,7 @@ function scanMember(value, owner, ownTargets, children, visited, isRoot) {
 }
 
 function scanGroup(group, scanned) {
-  if (scanned.has(group)) {
+  if (scanned.has(group) || !groupState(group).active) {
     return;
   }
   scanned.add(group);
@@ -110,9 +157,25 @@ function scanGroup(group, scanned) {
   const children = new Set();
   const visited = new Set();
 
-  scanMember(state.root, group, ownTargets, children, visited, true);
+  scanMember(
+    state.root,
+    group,
+    ownTargets,
+    children,
+    visited,
+    state.excluded,
+    true,
+  );
   for (const member of state.added) {
-    scanMember(member, group, ownTargets, children, visited, false);
+    scanMember(
+      member,
+      group,
+      ownTargets,
+      children,
+      visited,
+      state.excluded,
+      false,
+    );
   }
 
   for (const child of state.children) {
@@ -134,6 +197,9 @@ function getTargets(group, cache, visiting) {
     return cache.get(group);
   }
   const state = groupState(group);
+  if (!state.active) {
+    return new Set();
+  }
   if (visiting.has(group)) {
     return new Set(state.ownTargets);
   }
@@ -194,9 +260,39 @@ function createHiddenCondition(slot) {
   };
 }
 
+function detachTarget(group, state, target) {
+  removeTargetSlot(group, target);
+  const stopListening = state.destroyStops.get(target);
+  state.destroyStops.delete(target);
+  stopListening?.();
+  state.slots.delete(target);
+}
+
+function handleTargetDestroyed(group, target) {
+  const state = groupState(group);
+  if (!state.active) {
+    return;
+  }
+  state.excluded.add(target);
+  state.added.delete(target);
+  state.destroyStops.delete(target);
+  refreshBranch(group);
+  runtime.touch();
+  runtime.invalidate();
+}
+
 function installTargets(group) {
   const state = groupState(group);
   for (const target of state.targets) {
+    if (
+      target instanceof Component &&
+      state.destroyStops.has(target) === false
+    ) {
+      const stopListening = target.listenDestroy(() => {
+        handleTargetDestroyed(group, target);
+      });
+      state.destroyStops.set(target, stopListening);
+    }
     const slot = ensureTargetSlot(group, state, target);
     let wrappedSlots = target[TARGET_WRAPPED_SLOTS];
     if (!Array.isArray(wrappedSlots)) {
@@ -221,9 +317,12 @@ function refreshTargets(group, cache, refreshed) {
   refreshed.add(group);
   const state = groupState(group);
   const nextTargets = new Set(getTargets(group, cache, new Set()));
+  for (const target of state.excluded) {
+    nextTargets.delete(target);
+  }
   for (const target of state.targets) {
     if (!nextTargets.has(target)) {
-      removeTargetSlot(group, target);
+      detachTarget(group, state, target);
     }
   }
   state.targets = nextTargets;
@@ -231,6 +330,9 @@ function refreshTargets(group, cache, refreshed) {
 }
 
 function refreshBranch(group) {
+  if (!groupState(group).active) {
+    return;
+  }
   const scanned = new Set();
   scanGroup(group, scanned);
   const cache = new Map();
@@ -245,7 +347,7 @@ function refreshBranch(group) {
   const pendingParents = [...groupState(group).parents];
   while (pendingParents.length > 0) {
     const parent = pendingParents.pop();
-    if (refreshed.has(parent)) {
+    if (refreshed.has(parent) || !groupState(parent).active) {
       continue;
     }
     refreshTargets(parent, cache, refreshed);
@@ -263,6 +365,16 @@ function assertCanRestructure(operation) {
       `${operation}() is not allowed inside an update function.`,
     );
   }
+}
+
+function requireActiveState(group, operation) {
+  const state = groupState(group);
+  if (!state.active) {
+    throw new Error(
+      `Cannot call ${operation}() on a disbanded Group.`,
+    );
+  }
+  return state;
 }
 
 function finishActiveCollector() {
@@ -296,13 +408,16 @@ export class Group {
     });
     Object.defineProperty(this, GROUP_STATE, {
       value: {
+        active: true,
         root,
         added: new Set(),
+        excluded: new Set(),
         ownTargets: new Set(),
         children: new Set(),
         parents: new Set(),
         targets: new Set(),
         slots: new Map(),
+        destroyStops: new Map(),
       },
       writable: true,
       configurable: true,
@@ -313,24 +428,117 @@ export class Group {
 
   refresh() {
     assertCanRestructure('Group.refresh');
+    if (!groupState(this).active) {
+      return this;
+    }
     refreshBranch(this);
+    runtime.touch();
     runtime.invalidate();
     return this;
   }
 
   add(...members) {
     assertCanRestructure('Group.add');
-    const state = groupState(this);
+    const state = requireActiveState(this, 'Group.add');
     for (const member of members) {
+      if (member instanceof Component && member.isDestroyed()) {
+        continue;
+      }
+      state.excluded.delete(member);
       state.added.add(member);
     }
     refreshBranch(this);
+    runtime.touch();
     runtime.invalidate();
+    return this;
+  }
+
+  remove(...members) {
+    assertCanRestructure('Group.remove');
+    const state = groupState(this);
+    if (!state.active || members.length === 0) {
+      return this;
+    }
+    for (const member of members) {
+      state.added.delete(member);
+      state.excluded.add(member);
+    }
+    refreshBranch(this);
+    runtime.touch();
+    runtime.invalidate();
+    return this;
+  }
+
+  disband() {
+    assertCanRestructure('Group.disband');
+    const state = groupState(this);
+    if (!state.active) {
+      return this;
+    }
+
+    const parents = [...state.parents];
+    const children = [...state.children];
+    const targets = new Set([...state.targets, ...state.ownTargets]);
+    state.active = false;
+    if (activeCollector?.group === this) {
+      activeCollector = null;
+    }
+
+    for (const target of targets) {
+      detachTarget(this, state, target);
+    }
+    for (const child of children) {
+      groupState(child).parents.delete(this);
+    }
+    for (const parent of parents) {
+      const parentState = groupState(parent);
+      parentState.children.delete(this);
+      parentState.added.delete(this);
+    }
+
+    state.added.clear();
+    state.excluded.clear();
+    state.ownTargets.clear();
+    state.children.clear();
+    state.parents.clear();
+    state.targets.clear();
+    state.slots.clear();
+    state.destroyStops.clear();
+
+    for (const parent of parents) {
+      if (groupState(parent).active) {
+        refreshBranch(parent);
+      }
+    }
+    runtime.touch();
+    runtime.invalidate();
+    return this;
+  }
+
+  destroyMembers() {
+    assertCanRestructure('Group.destroyMembers');
+    const state = groupState(this);
+    if (!state.active) {
+      return this;
+    }
+    const components = [...state.targets].filter(
+      (target) => target instanceof Component && !target.isDestroyed(),
+    );
+    if (components.length === 0) {
+      return this;
+    }
+    this.remove(...components);
+    for (const component of components) {
+      if (!component.isDestroyed()) {
+        component.destroy();
+      }
+    }
     return this;
   }
 
   startCollect() {
     assertCanRestructure('Group.startCollect');
+    requireActiveState(this, 'Group.startCollect');
     finishActiveCollector();
     activeCollector = {
       group: this,
@@ -369,6 +577,7 @@ export function setVisibleWhen(group, condition) {
     );
   }
   assertCanRestructure('setVisibleWhen');
+  requireActiveState(group, 'setVisibleWhen');
   group[GROUP_VISIBLE] = condition;
   runtime.touch();
   runtime.invalidate();

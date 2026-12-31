@@ -5,6 +5,8 @@ const RESERVED_METHODS = new Set([
   'setDefaults',
   'own',
   'listen',
+  'listenDestroy',
+  'isDestroyed',
   'destroy',
   'copy',
   'copyMirror',
@@ -12,6 +14,7 @@ const RESERVED_METHODS = new Set([
   'restoreFormulas',
   'setStyle',
   'setStyleWhen',
+  'animate',
 ]);
 const EVENT_PROPERTY = /^on[A-Z]/;
 const targetByProxy = new WeakMap();
@@ -19,6 +22,8 @@ const internalsByTarget = new WeakMap();
 const formulaRecipes = new WeakMap();
 const globalDefaults = new Map();
 let nextComponentId = 1;
+let nextAnimationId = 1;
+let nextPropertyRevision = 1;
 
 function isConstructor(value) {
   if (typeof value !== 'function') {
@@ -182,10 +187,53 @@ function assignStyleValue(targetInfo, key, value) {
   }
 }
 
+function readAnimatedKeys(style) {
+  if (!(style instanceof Style) && !isPlainObject(style)) {
+    throw new TypeError(
+      'animate(style, options) expects a Style instance or a plain object.',
+    );
+  }
+
+  const keys = [];
+  for (const [key, value] of Object.entries(style)) {
+    if (value === undefined) {
+      continue;
+    }
+    validateStyleKey(key);
+    if (key === 'x' || key === 'y' || key === 'rotation') {
+      keys.push(key);
+    }
+  }
+  return keys;
+}
+
+function normalizeAnimationOptions(options) {
+  if (!isPlainObject(options)) {
+    throw new TypeError('animate() options must be a plain object.');
+  }
+  const duration = options.duration === undefined ? 300 : options.duration;
+  if (
+    typeof duration !== 'number' ||
+    !Number.isFinite(duration) ||
+    duration < 0
+  ) {
+    throw new TypeError(
+      'animate() duration must be a finite nonnegative number.',
+    );
+  }
+  const easing = options.easing === undefined ? 'ease' : options.easing;
+  if (typeof easing !== 'string' || easing.trim() === '') {
+    throw new TypeError('animate() easing must be a non-empty string.');
+  }
+  return { duration, easing: easing.trim() };
+}
+
 export function setStyle(target, style) {
   const targets = resolveStyleTargets(target, 'style');
-  if (!(style instanceof Style)) {
-    throw new TypeError('setStyle(target, style) expects a Style instance.');
+  if (!(style instanceof Style) && !isPlainObject(style)) {
+    throw new TypeError(
+      'setStyle(target, style) expects a Style instance or a plain object.',
+    );
   }
 
   const entries = [];
@@ -206,8 +254,10 @@ export function setStyle(target, style) {
 }
 
 function collectStyleEntries(style) {
-  if (!(style instanceof Style)) {
-    throw new TypeError('setStyleWhen() expects Style instances.');
+  if (!(style instanceof Style) && !isPlainObject(style)) {
+    throw new TypeError(
+      'setStyleWhen() expects Style instances or plain objects.',
+    );
   }
 
   const entries = new Map();
@@ -334,6 +384,15 @@ function withUpdate(internal, key, fields) {
   const state = fields;
   state.owner = internal;
   state.key = key;
+  state.revision = Number.isFinite(fields.revision)
+    ? fields.revision
+    : nextPropertyRevision++;
+  if (Number.isFinite(state.revision)) {
+    nextPropertyRevision = Math.max(
+      nextPropertyRevision,
+      state.revision + 1,
+    );
+  }
   state.dependents = null;
   if (state.kind === 'raw' || state.kind === 'member') {
     return state;
@@ -356,6 +415,7 @@ function assignState(internal, key, value, { initial = false } = {}) {
   }
 
   const current = internal.state.get(key);
+  const revision = nextPropertyRevision++;
   const isEvent = EVENT_PROPERTY.test(key);
   let fields;
 
@@ -379,6 +439,10 @@ function assignState(internal, key, value, { initial = false } = {}) {
     current.value === fields.value &&
     current.fn === fields.fn
   ) {
+    current.revision = revision;
+    if (!initial) {
+      runtime.invalidate();
+    }
     return;
   }
 
@@ -388,7 +452,7 @@ function assignState(internal, key, value, { initial = false } = {}) {
     );
   }
 
-  const next = withUpdate(internal, key, fields);
+  const next = withUpdate(internal, key, { ...fields, revision });
   runtime.replaceState(current);
   internal.state.set(key, next);
   ensureOwnPlaceholder(internal.target, key);
@@ -445,6 +509,8 @@ function createComponentInstance(target, name, renderKind) {
     owned: new Set(),
     defaults: new Map(),
     eventListeners: new Map(),
+    destroyListeners: new Set(),
+    animationRequests: [],
     dependencyRevision: 0,
     destroyed: false,
   };
@@ -955,13 +1021,18 @@ function snapshotComponentGraph(source, context) {
 
   for (const [key, state] of source.state) {
     if (state.kind === 'raw') {
-      setInternalState(copy, key, { kind: 'raw', value: state.value });
+      setInternalState(copy, key, {
+        kind: 'raw',
+        value: state.value,
+        revision: state.revision,
+      });
       continue;
     }
     if (state.kind === 'member') {
       setInternalState(copy, key, {
         kind: 'member',
         value: snapshotCopiedValue(state.value, context),
+        revision: state.revision,
       });
       continue;
     }
@@ -969,6 +1040,7 @@ function snapshotComponentGraph(source, context) {
     setInternalState(copy, key, {
       kind: 'value',
       value: snapshotCopiedValue(current, context),
+      revision: state.revision,
     });
   }
 
@@ -1324,6 +1396,7 @@ function populateAlignedComponent(source, context) {
         kind: 'formula',
         fn: sourceState.fn,
         recipe: sourceState.recipe,
+        revision: sourceState.revision,
       });
       continue;
     }
@@ -1331,6 +1404,7 @@ function populateAlignedComponent(source, context) {
       setInternalState(destination, key, {
         kind: 'raw',
         value: sourceState.value,
+        revision: sourceState.revision,
       });
       continue;
     }
@@ -1342,6 +1416,7 @@ function populateAlignedComponent(source, context) {
       setInternalState(destination, key, {
         kind: 'member',
         value: copyValue(sourceState.value, preferred, context),
+        revision: sourceState.revision,
       });
       continue;
     }
@@ -1352,6 +1427,7 @@ function populateAlignedComponent(source, context) {
     setInternalState(destination, key, {
       kind: 'value',
       value: copyValue(current, preferred, context),
+      revision: sourceState.revision,
     });
   }
 
@@ -1461,8 +1537,12 @@ export class Component {
       y: 0,
       w: 0,
       h: 0,
+      styles: {},
       visible: true,
       opacity: 1,
+      rotation: 0,
+      rotationOriginX: null,
+      rotationOriginY: null,
       zIndex: 0,
       pointerEvents: 'auto',
       cursor: 'default',
@@ -1568,12 +1648,44 @@ export class Component {
     return () => handlers.delete(handler);
   }
 
+  listenDestroy(handler) {
+    if (typeof handler !== 'function') {
+      throw new TypeError('listenDestroy(handler) expects a function.');
+    }
+    const internal = getInternal(this);
+    if (internal.destroyed) {
+      return () => {};
+    }
+    internal.destroyListeners.add(handler);
+    return () => internal.destroyListeners.delete(handler);
+  }
+
+  isDestroyed() {
+    return getInternal(this).destroyed;
+  }
+
   setStyle(style) {
     return setStyle(this, style);
   }
 
   setStyleWhen(condition, style, styleNormal) {
     return setStyleWhen(this, condition, style, styleNormal);
+  }
+
+  animate(style, options = {}) {
+    const keys = readAnimatedKeys(style);
+    const settings = normalizeAnimationOptions(options);
+    setStyle(this, style);
+    if (keys.length > 0) {
+      const internal = getInternal(this);
+      internal.animationRequests.push({
+        id: nextAnimationId++,
+        keys,
+        duration: settings.duration,
+        easing: settings.easing,
+      });
+    }
+    return this;
   }
 
   copy(factory) {
@@ -1645,10 +1757,12 @@ export class Component {
     const copy = createComponentInstance(target, source.name, source.renderKind);
 
     for (const key of source.state.keys()) {
+      const state = source.state.get(key);
       setInternalState(copy, key, {
         kind: 'reference',
         source,
         key,
+        revision: state.revision,
       });
     }
 
@@ -1718,15 +1832,33 @@ export class Component {
       return;
     }
     internal.destroyed = true;
+    const destroyListeners = [...internal.destroyListeners];
+    internal.destroyListeners.clear();
+    let firstError = null;
     for (const child of [...internal.owned]) {
-      child.destroy?.();
+      try {
+        child.destroy?.();
+      } catch (error) {
+        firstError ??= error;
+      }
     }
     internal.owned.clear();
     internal.eventListeners.clear();
+    internal.animationRequests.length = 0;
     for (const state of internal.state.values()) {
       runtime.replaceState(state);
     }
     runtime.unregister(internal.proxy);
+    for (const listener of destroyListeners) {
+      try {
+        listener.call(internal.proxy, internal.proxy);
+      } catch (error) {
+        firstError ??= error;
+      }
+    }
+    if (firstError) {
+      throw firstError;
+    }
   }
 }
 
@@ -1830,6 +1962,14 @@ export function getInternal(component) {
     throw new TypeError('Expected a Component instance.');
   }
   return internal;
+}
+
+export function consumeAnimationRequests(component) {
+  const internal = getInternal(component);
+  if (internal.animationRequests.length === 0) {
+    return [];
+  }
+  return internal.animationRequests.splice(0);
 }
 
 export function componentLabel(component) {

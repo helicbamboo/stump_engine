@@ -1,8 +1,11 @@
-import { getInternal } from '../core/component.js';
+import {
+  consumeAnimationRequests,
+  getInternal,
+} from '../core/component.js';
 import { forEachForm } from '../core/forms.js';
 import {
   bindNativeExecutor,
-  resolveNativeListStyles,
+  resolveNativeListBaseStyles,
   setViewportScrollY,
   viewport,
 } from '../core/primitives.js';
@@ -10,6 +13,7 @@ import { runtime } from '../core/runtime.js';
 import { setInlineHtml } from './inline-text.js';
 import { listTagName, setNativeListItems } from './native-list.js';
 import { installBrowserMetrics } from './metrics.js';
+import { createSvgSnapshot } from './svg.js';
 
 const STYLE_ID = 'stump_engine-style';
 const ROOT_ID = 'stump_engine-root';
@@ -176,6 +180,7 @@ const RENDERABLE = new Set([
   'button',
   'native',
   'nativeList',
+  'svg',
 ]);
 let activeMount = null;
 
@@ -212,7 +217,7 @@ function applyBorders(component, entry, fallbackColor) {
     current(component, 'borderColor') ?? fallbackColor,
   );
 
-  setInlineStyle(entry, 'borderStyle', 'solid');
+  setComponentStyle(component, entry, 'borderStyle', 'solid');
   for (const side of BORDER_SIDES) {
     const sideWidth = current(component, `border${side}Width`);
     const sideColor = current(component, `border${side}Color`);
@@ -223,8 +228,18 @@ function applyBorders(component, entry, fallbackColor) {
       ? String(sideColor)
       : uniformColor;
 
-    setInlineStyle(entry, `border${side}Width`, px(resolvedWidth));
-    setInlineStyle(entry, `border${side}Color`, resolvedColor);
+    setComponentStyle(
+      component,
+      entry,
+      `border${side}Width`,
+      px(resolvedWidth),
+    );
+    setComponentStyle(
+      component,
+      entry,
+      `border${side}Color`,
+      resolvedColor,
+    );
   }
 }
 
@@ -295,23 +310,88 @@ function toCssPropertyName(property) {
 }
 
 function toPropertyCamelCase(property) {
+  if (property.startsWith('--')) {
+    return property;
+  }
   return property.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
 }
 
-function normalizeNativeStyleValue(property, value) {
+function normalizeStyleKey(property) {
+  return toPropertyCamelCase(String(property));
+}
+
+function normalizeStyleValue(property, value) {
   if (value === null || value === undefined) {
     return '';
   }
+  const key = normalizeStyleKey(property);
   if (
     typeof value === 'number'
     && Number.isFinite(value)
-    && !property.startsWith('--')
-    && !UNITLESS_STYLES.has(toPropertyCamelCase(property))
+    && !key.startsWith('--')
+    && !UNITLESS_STYLES.has(key)
   ) {
     return `${value}px`;
   }
   return String(value);
 }
+
+const BORDER_WIDTH_KEYS = [
+  'borderWidth',
+  'borderTopWidth',
+  'borderRightWidth',
+  'borderBottomWidth',
+  'borderLeftWidth',
+];
+const BORDER_COLOR_KEYS = [
+  'borderColor',
+  'borderTopColor',
+  'borderRightColor',
+  'borderBottomColor',
+  'borderLeftColor',
+];
+const STYLE_SOURCE_KEYS = new Map([
+  ['width', ['w']],
+  ['height', ['h']],
+  ['display', ['visible']],
+  ['opacity', ['opacity']],
+  ['zIndex', ['zIndex']],
+  ['pointerEvents', ['pointerEvents']],
+  ['cursor', ['cursor']],
+  ['backgroundColor', ['background']],
+  ['borderStyle', [...BORDER_WIDTH_KEYS, ...BORDER_COLOR_KEYS]],
+  ['borderTopWidth', ['borderTopWidth', 'borderWidth']],
+  ['borderRightWidth', ['borderRightWidth', 'borderWidth']],
+  ['borderBottomWidth', ['borderBottomWidth', 'borderWidth']],
+  ['borderLeftWidth', ['borderLeftWidth', 'borderWidth']],
+  ['borderTopColor', ['borderTopColor', 'borderColor']],
+  ['borderRightColor', ['borderRightColor', 'borderColor']],
+  ['borderBottomColor', ['borderBottomColor', 'borderColor']],
+  ['borderLeftColor', ['borderLeftColor', 'borderColor']],
+  ['borderRadius', ['radius']],
+  ['boxShadow', ['shadow']],
+  ['color', ['color']],
+  ['fontFamily', ['fontFamily']],
+  ['fontSize', ['fontSize']],
+  ['fontWeight', ['fontWeight']],
+  ['fontStyle', ['fontStyle']],
+  ['lineHeight', ['lineHeight']],
+  ['letterSpacing', ['letterSpacing']],
+  ['textAlign', ['align']],
+  ['whiteSpace', ['whiteSpace']],
+  ['overflowWrap', ['overflowWrap']],
+  ['userSelect', ['selectable']],
+  ['padding', ['paddingY', 'paddingX']],
+  ['paddingInlineStart', ['indent']],
+  ['translate', ['x', 'y']],
+  ['rotate', ['rotation']],
+  [
+    'transformOrigin',
+    ['x', 'y', 'w', 'h', 'rotationOriginX', 'rotationOriginY'],
+  ],
+  ['--stump-focus', ['focusColor']],
+  ['--stump-placeholder', ['placeholderColor']],
+]);
 
 function ensureStyle() {
   let style = document.getElementById(STYLE_ID);
@@ -387,23 +467,164 @@ function dispatchEvent(component, element, type, event) {
   }
 }
 
-function setInlineStyle(entry, property, value) {
+function setInlineStyle(entry, property, value, priority = '') {
+  const key = normalizeStyleKey(property);
   const next = String(value);
-  if (entry.styles.get(property) === next) {
+  const cached = entry.styles.get(key);
+  if (cached && cached.value === next && cached.priority === priority) {
     return;
   }
-  entry.styles.set(property, next);
-  entry.element.style[property] = next;
+  entry.styles.set(key, { value: next, priority });
+  entry.element.style.setProperty(toCssPropertyName(key), next, priority);
 }
 
-function setInlineStyleProperty(entry, property, value) {
-  const next = String(value);
-  const key = `--${property}`;
-  if (entry.styles.get(key) === next) {
+function removeInlineStyle(entry, property) {
+  const key = normalizeStyleKey(property);
+  entry.styles.delete(key);
+  entry.element.style.removeProperty(toCssPropertyName(key));
+}
+
+function getStateRevision(component, key) {
+  const internal = getInternal(component);
+  return internal.state.get(key)?.revision ?? -Infinity;
+}
+
+function getStyleSourceRevision(component, sources) {
+  let revision = 0;
+  for (const source of sources) {
+    revision = Math.max(revision, getStateRevision(component, source));
+  }
+  return revision;
+}
+
+function applyResolvedStyle(entry, property) {
+  const key = normalizeStyleKey(property);
+  const base = entry.baseStyles.get(key);
+  const custom = entry.componentStyles.get(key);
+  const svg = entry.svgStyles.get(key);
+  let winner = base && base.value !== '' ? base : null;
+  if (
+    custom
+    && custom.value !== ''
+    && (!winner || custom.revision >= winner.revision)
+  ) {
+    winner = custom;
+  }
+  if (!winner && svg) {
+    winner = svg;
+  }
+
+  if (winner && winner.value !== '') {
+    entry.managedStyleKeys.add(key);
+    setInlineStyle(entry, key, winner.value, winner.priority ?? '');
     return;
   }
-  entry.styles.set(key, next);
-  entry.element.style.setProperty(key, next);
+
+  if (entry.managedStyleKeys.has(key)) {
+    entry.managedStyleKeys.delete(key);
+    removeInlineStyle(entry, key);
+  }
+}
+
+function setComponentStyle(
+  component,
+  entry,
+  property,
+  value,
+  sources = STYLE_SOURCE_KEYS.get(normalizeStyleKey(property)) ?? [],
+) {
+  const key = normalizeStyleKey(property);
+  entry.baseStyles.set(key, {
+    value: String(value),
+    revision: getStyleSourceRevision(component, sources),
+  });
+  for (const source of sources) {
+    entry.formalSourceKeys.add(source);
+  }
+  applyResolvedStyle(entry, key);
+}
+
+function isSupportedCssDeclaration(property, value) {
+  if (value === '') {
+    return false;
+  }
+  if (property.startsWith('--')) {
+    return true;
+  }
+  if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') {
+    return false;
+  }
+  return CSS.supports(toCssPropertyName(property), value);
+}
+
+function syncComponentStyles(component, entry) {
+  const candidates = new Map();
+  const putCandidate = (property, value, revision) => {
+    const key = normalizeStyleKey(property);
+    const currentCandidate = candidates.get(key);
+    if (currentCandidate && currentCandidate.revision > revision) {
+      return;
+    }
+    candidates.set(key, { value, revision });
+  };
+
+  const rawStyles = current(component, 'styles');
+  const styles = readRecord(rawStyles);
+  const stylesRevision = getStateRevision(component, 'styles');
+  for (const [property, rawValue] of Object.entries(styles)) {
+    if (rawValue === undefined) {
+      continue;
+    }
+    const value = typeof rawValue === 'function'
+      ? rawValue.call(component, component)
+      : rawValue;
+    putCandidate(
+      property,
+      normalizeStyleValue(property, value),
+      stylesRevision,
+    );
+  }
+
+  const internal = getInternal(component);
+  for (const [property, state] of internal.state) {
+    if (
+      property === 'styles'
+      || entry.formalSourceKeys.has(property)
+      || property.startsWith('on')
+      || (state.kind === 'raw' && /^on[A-Z]/.test(property))
+    ) {
+      continue;
+    }
+    const key = normalizeStyleKey(property);
+    const rawValue = current(component, property);
+    if (rawValue === undefined || rawValue === null) {
+      continue;
+    }
+    const value = normalizeStyleValue(key, rawValue);
+    if (!isSupportedCssDeclaration(key, value)) {
+      continue;
+    }
+    putCandidate(key, value, state.revision);
+  }
+
+  for (const key of entry.componentStyles.keys()) {
+    if (!candidates.has(key)) {
+      entry.componentStyles.delete(key);
+    }
+  }
+  for (const [key, candidate] of candidates) {
+    entry.componentStyles.set(key, candidate);
+  }
+
+  const affected = new Set([
+    ...entry.componentStyles.keys(),
+    ...entry.baseStyles.keys(),
+    ...entry.svgStyles.keys(),
+    ...entry.managedStyleKeys,
+  ]);
+  for (const key of affected) {
+    applyResolvedStyle(entry, key);
+  }
 }
 
 function createRenderer(root, stage, page, { scroll = false } = {}) {
@@ -476,6 +697,12 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
     } else if (kind === 'nativeList') {
       element = document.createElement(tagName);
       element.className = 'stump-node stump-native stump-list';
+    } else if (kind === 'svg') {
+      element = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'svg',
+      );
+      element.setAttribute('class', 'stump-node stump-svg');
     } else {
       element = document.createElement('div');
       element.className = 'stump-node stump-box';
@@ -496,10 +723,17 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
       nativeCleanup: null,
       mounted: false,
       styles: new Map(),
+      baseStyles: new Map(),
+      componentStyles: new Map(),
+      formalSourceKeys: new Set(),
+      managedStyleKeys: new Set(),
       nativeAttributes: new Set(),
-      nativeStyles: new Map(),
       nativeOptionsSignature: null,
       nativeListSignature: null,
+      svgSnapshot: null,
+      svgSource: null,
+      svgAttributes: new Map(),
+      svgStyles: new Map(),
       textSource: null,
       scrollDependencyRevision: -1,
       scrollMode: scroll ? null : 'viewport',
@@ -508,6 +742,7 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
       slotMode: null,
       slotZIndex: null,
       attached: false,
+      animation: null,
     };
     if (!scroll) {
       stage.appendChild(element);
@@ -518,6 +753,7 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
   }
 
   function disposeEntry(entry) {
+    clearEntryAnimation(entry);
     const cleanup = entry.cleanup;
     entry.cleanup = null;
     try {
@@ -552,51 +788,6 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
       setOptionalAttribute(entry.element, name, attributes[name]);
     }
     entry.nativeAttributes = nextKeys;
-  }
-
-  function restoreNativeStyle(entry, property) {
-    const cssName = toCssPropertyName(property);
-    const baseValue = entry.styles.get(toPropertyCamelCase(property));
-    if (baseValue === undefined) {
-      entry.element.style.removeProperty(cssName);
-    } else {
-      entry.element.style.setProperty(cssName, baseValue);
-    }
-  }
-
-  function syncNativeStyles(
-    component,
-    entry,
-    rawStyles = current(component, 'styles'),
-  ) {
-    const styles = readRecord(rawStyles);
-    const nextKeys = new Set();
-
-    for (const [property, rawValue] of Object.entries(styles)) {
-      if (rawValue === undefined) {
-        continue;
-      }
-      nextKeys.add(property);
-      const value = normalizeNativeStyleValue(property, rawValue);
-      if (entry.nativeStyles.get(property) !== value) {
-        if (value === '') {
-          entry.element.style.removeProperty(toCssPropertyName(property));
-        } else {
-          entry.element.style.setProperty(
-            toCssPropertyName(property),
-            value,
-          );
-        }
-        entry.nativeStyles.set(property, value);
-      }
-    }
-
-    for (const property of [...entry.nativeStyles.keys()]) {
-      if (!nextKeys.has(property)) {
-        entry.nativeStyles.delete(property);
-        restoreNativeStyle(entry, property);
-      }
-    }
   }
 
   function syncNativeOptions(component, entry) {
@@ -659,13 +850,16 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
 
   function applyNativeList(component, entry) {
     syncNativeAttributes(component, entry, readNativeListAttributes(component));
-    syncNativeStyles(component, entry, resolveNativeListStyles(component));
+    for (const [property, value] of Object.entries(
+      resolveNativeListBaseStyles(component),
+    )) {
+      setComponentStyle(component, entry, property, value);
+    }
     syncNativeList(component, entry);
   }
 
   function applyNative(component, entry) {
     syncNativeAttributes(component, entry);
-    syncNativeStyles(component, entry);
     syncNativeOptions(component, entry);
 
     const text = current(component, 'text');
@@ -778,10 +972,139 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
   function applyTransform(component, entry) {
     const x = number(current(component, 'x'));
     const y = number(current(component, 'y'));
+    const width = Math.max(0, number(current(component, 'w')));
+    const height = Math.max(0, number(current(component, 'h')));
+    const rotation = number(current(component, 'rotation'));
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+    const rawOriginX = current(component, 'rotationOriginX');
+    const rawOriginY = current(component, 'rotationOriginY');
+    const originX = rawOriginX === null
+      || rawOriginX === undefined
+      || rawOriginX === ''
+      ? centerX
+      : number(rawOriginX, centerX);
+    const originY = rawOriginY === null
+      || rawOriginY === undefined
+      || rawOriginY === ''
+      ? centerY
+      : number(rawOriginY, centerY);
+    const translate = `${x}px ${y}px`;
+    const rotate = `${rotation}deg`;
+    const transformOrigin = `${originX - x}px ${originY - y}px`;
+    const previousTranslate = entry.styles.get('translate')?.value;
+    const previousRotate = entry.styles.get('rotate')?.value;
+    setComponentStyle(component, entry, 'translate', translate);
+    setComponentStyle(component, entry, 'rotate', rotate);
+    setComponentStyle(
+      component,
+      entry,
+      'transformOrigin',
+      transformOrigin,
+    );
     const transform = entry.scrollMode === 'document' && scroll
-      ? `translate(${x}px, ${y + getScrollOffset()}px)`
-      : `translate(${x}px, ${y}px)`;
-    setInlineStyle(entry, 'transform', transform);
+      ? `translate(0, ${getScrollOffset()}px)`
+      : 'none';
+    if (entry.scrollMode === 'document' && scroll) {
+      entry.baseStyles.set('transform', {
+        value: transform,
+        revision: Infinity,
+      });
+      applyResolvedStyle(entry, 'transform');
+    } else {
+      entry.baseStyles.set('transform', {
+        value: transform,
+        revision: 0,
+      });
+      applyResolvedStyle(entry, 'transform');
+    }
+    if (
+      entry.animation &&
+      previousTranslate !== undefined &&
+      (previousTranslate !== translate || previousRotate !== rotate)
+    ) {
+      scheduleEntryAnimationFallback(entry);
+    }
+  }
+
+  function clearEntryAnimation(entry) {
+    const animation = entry.animation;
+    if (!animation) {
+      return;
+    }
+    clearTimeout(animation.timer);
+    entry.element.removeEventListener(
+      'transitionend',
+      animation.onTransitionEnd,
+    );
+    entry.animation = null;
+    for (const property of [
+      'transitionProperty',
+      'transitionDuration',
+      'transitionTimingFunction',
+    ]) {
+      removeInlineStyle(entry, property);
+    }
+  }
+
+  function scheduleEntryAnimationFallback(entry) {
+    const animation = entry.animation;
+    if (!animation) {
+      return;
+    }
+    clearTimeout(animation.timer);
+    animation.timer = setTimeout(() => {
+      if (entry.animation === animation) {
+        clearEntryAnimation(entry);
+      }
+    }, animation.duration + 250);
+  }
+
+  function startEntryAnimation(entry, request) {
+    if (request.duration <= 0) {
+      clearEntryAnimation(entry);
+      return;
+    }
+
+    let animation = entry.animation;
+    if (!animation) {
+      const element = entry.element;
+      animation = {
+        duration: 0,
+        timer: null,
+        onTransitionEnd: null,
+        properties: new Set(),
+      };
+      animation.onTransitionEnd = (event) => {
+        if (
+          entry.animation === animation &&
+          event.target === element &&
+          animation.properties.has(event.propertyName)
+        ) {
+          animation.properties.delete(event.propertyName);
+          if (animation.properties.size === 0) {
+            clearEntryAnimation(entry);
+          }
+        }
+      };
+      element.addEventListener('transitionend', animation.onTransitionEnd);
+      entry.animation = animation;
+    }
+
+    animation.duration = request.duration;
+    animation.properties = new Set(request.properties);
+    setInlineStyle(
+      entry,
+      'transitionProperty',
+      [...animation.properties].join(', '),
+    );
+    setInlineStyle(
+      entry,
+      'transitionDuration',
+      `${request.duration}ms`,
+    );
+    setInlineStyle(entry, 'transitionTimingFunction', request.easing);
+    scheduleEntryAnimationFallback(entry);
   }
 
   function syncSlotZIndex(component, entry, zIndex = null) {
@@ -840,29 +1163,33 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
     const zIndex = Math.trunc(number(current(component, 'zIndex')));
 
     applyTransform(component, entry);
-    setInlineStyle(entry, 'width', `${width}px`);
-    setInlineStyle(entry, 'height', `${height}px`);
-    setInlineStyle(
+    setComponentStyle(component, entry, 'width', `${width}px`);
+    setComponentStyle(component, entry, 'height', `${height}px`);
+    setComponentStyle(
+      component,
       entry,
       'display',
       current(component, 'visible') === false ? 'none' : 'block',
     );
-    setInlineStyle(entry, 'opacity', opacity);
-    setInlineStyle(entry, 'zIndex', zIndex);
+    setComponentStyle(component, entry, 'opacity', opacity);
+    setComponentStyle(component, entry, 'zIndex', zIndex);
     syncSlotZIndex(component, entry, zIndex);
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'pointerEvents',
       current(component, 'pointerEvents') === 'none' ? 'none' : 'auto',
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'cursor',
       current(component, 'cursor') || 'default',
     );
-    setInlineStyleProperty(
+    setComponentStyle(
+      component,
       entry,
-      'stump-focus',
+      '--stump-focus',
       current(component, 'focusColor'),
     );
 
@@ -893,19 +1220,22 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
   }
 
   function applyBox(component, entry) {
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'backgroundColor',
       current(component, 'background') ?? 'transparent',
     );
     applyBorders(component, entry, 'transparent');
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'borderRadius',
       px(Math.max(0, number(current(component, 'radius')))),
     );
     const shadow = current(component, 'shadow');
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'boxShadow',
       shadow === null || shadow === undefined || shadow === 'none'
@@ -921,6 +1251,7 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
     setOptionalAttribute(element, 'target', current(component, 'target'));
     setOptionalAttribute(element, 'rel', current(component, 'rel'));
     setOptionalAttribute(element, 'download', current(component, 'download'));
+    applyText(component, entry);
   }
 
   function applyText(component, entry) {
@@ -934,60 +1265,155 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
     } else if (element.textContent !== text) {
       element.textContent = text;
     }
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'color',
       current(component, 'color') ?? '#111827',
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'fontFamily',
       current(component, 'fontFamily') ?? 'sans-serif',
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'fontSize',
       px(Math.max(0, number(current(component, 'fontSize'), 16))),
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'fontWeight',
       current(component, 'fontWeight') ?? 400,
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'fontStyle',
       current(component, 'fontStyle') ?? 'normal',
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'lineHeight',
       number(current(component, 'lineHeight'), 1.35),
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'letterSpacing',
       px(number(current(component, 'letterSpacing'))),
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'textAlign',
       current(component, 'align') ?? 'left',
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'whiteSpace',
       current(component, 'whiteSpace') ?? 'pre-wrap',
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'overflowWrap',
       current(component, 'overflowWrap') ?? 'anywhere',
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'userSelect',
       current(component, 'selectable') === true ? 'text' : 'none',
+    );
+  }
+
+  function clearSvgSource(entry) {
+    const element = entry.element;
+    for (const [key, attribute] of entry.svgAttributes) {
+      if (attribute.namespaceURI) {
+        element.removeAttributeNS(attribute.namespaceURI, attribute.localName);
+      } else {
+        element.removeAttribute(attribute.name);
+      }
+      entry.svgAttributes.delete(key);
+    }
+    const previousStyleKeys = [...entry.svgStyles.keys()];
+    entry.svgStyles.clear();
+    for (const key of previousStyleKeys) {
+      applyResolvedStyle(entry, key);
+    }
+    if (entry.svgSnapshot) {
+      element.replaceChildren();
+    }
+    entry.svgSnapshot = null;
+  }
+
+  function applySvg(component, entry) {
+    const element = entry.element;
+    const source = String(current(component, 'svg') ?? '').trim();
+
+    if (source !== entry.svgSource) {
+      clearSvgSource(entry);
+      entry.svgSource = source;
+      if (source) {
+        const internal = getInternal(component);
+        const snapshot = createSvgSnapshot(
+          source,
+          element.ownerDocument,
+          `stump-svg-${internal.id}-`,
+        );
+        entry.svgSnapshot = snapshot;
+
+        const classNames = ['stump-node', 'stump-svg'];
+        if (snapshot.className.trim()) {
+          classNames.push(snapshot.className.trim());
+        }
+        element.setAttribute('class', classNames.join(' '));
+
+        for (const [namespaceURI, name, value] of snapshot.attributes) {
+          if (namespaceURI) {
+            element.setAttributeNS(namespaceURI, name, value);
+          } else {
+            element.setAttribute(name, value);
+          }
+          const key = `${namespaceURI ?? ''}|${name}`;
+          entry.svgAttributes.set(key, {
+            namespaceURI,
+            name,
+            localName: name.includes(':') ? name.split(':').pop() : name,
+          });
+        }
+
+        for (const [name, value, priority] of snapshot.styles) {
+          const key = normalizeStyleKey(name);
+          entry.svgStyles.set(key, { value, priority });
+          applyResolvedStyle(entry, key);
+        }
+        element.replaceChildren(snapshot.fragment);
+      }
+    }
+
+    const snapshot = entry.svgSnapshot;
+    if (!snapshot) {
+      return;
+    }
+    const componentRole = current(component, 'role');
+    const componentAriaLabel = current(component, 'ariaLabel');
+    setOptionalAttribute(
+      element,
+      'role',
+      componentRole || snapshot.role,
+    );
+    setOptionalAttribute(
+      element,
+      'aria-label',
+      componentAriaLabel || snapshot.ariaLabel,
     );
   }
 
@@ -1025,47 +1451,55 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
       element.removeAttribute('form');
     }
 
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'backgroundColor',
       current(component, 'background') ?? '#ffffff',
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'color',
       current(component, 'color') ?? '#111827',
     );
     applyBorders(component, entry, '#cbd5e1');
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'borderRadius',
       px(Math.max(0, number(current(component, 'radius')))),
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'padding',
       `${number(current(component, 'paddingY'))}px ${number(
         current(component, 'paddingX'),
       )}px`,
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'fontFamily',
       current(component, 'fontFamily') ?? 'sans-serif',
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'fontSize',
       px(Math.max(0, number(current(component, 'fontSize'), 14))),
     );
-    setInlineStyle(
+    setComponentStyle(
+      component,
       entry,
       'fontWeight',
       current(component, 'fontWeight') ?? 400,
     );
-    setInlineStyleProperty(
+    setComponentStyle(
+      component,
       entry,
-      'stump-placeholder',
+      '--stump-placeholder',
       current(component, 'placeholderColor') ?? '#8a94a6',
     );
   }
@@ -1170,11 +1604,7 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
   }
 
   function mountEntry(component, entry, kind) {
-    if (
-      (kind !== 'native' && kind !== 'nativeList')
-      || entry.mounted
-      || !entry.attached
-    ) {
+    if (entry.mounted || !entry.attached) {
       return;
     }
     entry.mounted = true;
@@ -1184,7 +1614,7 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
       if (cleanup !== null && cleanup !== undefined) {
         if (typeof cleanup !== 'function') {
           throw new TypeError(
-            'Native onMount() must return a cleanup function or nothing.',
+            'Component onMount() must return a cleanup function or nothing.',
           );
         }
         entry.cleanup = cleanup;
@@ -1214,7 +1644,10 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
       applyNative(component, entry);
     } else if (kind === 'nativeList') {
       applyNativeList(component, entry);
+    } else if (kind === 'svg') {
+      applySvg(component, entry);
     }
+    syncComponentStyles(component, entry);
 
     if (
       (kind === 'native' || kind === 'nativeList')
@@ -1235,6 +1668,92 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
 
   function sameSnapshotValue(first, second) {
     return Object.is(first, second);
+  }
+
+  function prepareEntryAnimations(activeEntries, newComponents) {
+    const requests = [];
+    for (const { component } of activeEntries) {
+      const componentRequests = consumeAnimationRequests(component);
+      if (newComponents.has(component)) {
+        continue;
+      }
+      for (const request of componentRequests) {
+        requests.push({ component, request });
+      }
+    }
+    if (requests.length === 0) {
+      return new Map();
+    }
+
+    // Evaluate transform formulas first so the dependency graph reflects newly
+    // installed update functions before any target is written to the DOM.
+    for (const { component } of activeEntries) {
+      current(component, 'x');
+      current(component, 'y');
+      current(component, 'rotation');
+    }
+
+    const plans = new Map();
+    for (const { component, request } of requests) {
+      const targetInternal = getInternal(component);
+      for (const candidate of activeEntries) {
+        if (newComponents.has(candidate.component)) {
+          continue;
+        }
+        const properties = new Set();
+        if (candidate.component === component) {
+          if (request.keys.some((key) => key === 'x' || key === 'y')) {
+            properties.add('translate');
+          }
+          if (request.keys.includes('rotation')) {
+            properties.add('rotate');
+          }
+        } else {
+          const candidateInternal = getInternal(candidate.component);
+          const moves = request.keys.some(
+            (key) =>
+              runtime.dependsOn(
+                candidateInternal,
+                'x',
+                targetInternal,
+                key,
+              )
+              || runtime.dependsOn(
+                candidateInternal,
+                'y',
+                targetInternal,
+                key,
+              ),
+          );
+          if (moves) {
+            properties.add('translate');
+          }
+          const rotates = request.keys.some(
+            (key) =>
+              runtime.dependsOn(
+                candidateInternal,
+                'rotation',
+                targetInternal,
+                key,
+              ),
+          );
+          if (rotates) {
+            properties.add('rotate');
+          }
+        }
+        if (properties.size === 0) {
+          continue;
+        }
+        const previous = plans.get(candidate.entry);
+        if (!previous || request.id > previous.id) {
+          plans.set(candidate.entry, {
+            ...request,
+            properties: [...properties],
+          });
+        }
+      }
+    }
+    return plans;
   }
 
   function classifyScrollEntries(
@@ -1421,6 +1940,7 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
 
     const seen = new Set();
     const newComponents = new Set();
+    const activeEntries = [];
     const initialRevisions = new Map();
     for (const component of runtime.components) {
       const internal = getInternal(component);
@@ -1454,6 +1974,18 @@ function createRenderer(root, stage, page, { scroll = false } = {}) {
         }
       }
       seen.add(component);
+      activeEntries.push({ component, entry, kind });
+    }
+
+    const animationPlans = prepareEntryAnimations(
+      activeEntries,
+      newComponents,
+    );
+    for (const [entry, request] of animationPlans) {
+      startEntryAnimation(entry, request);
+    }
+
+    for (const { component, entry, kind } of activeEntries) {
       applyEntry(
         component,
         entry,

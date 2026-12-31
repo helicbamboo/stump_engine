@@ -25,6 +25,87 @@ export class Box extends Component {
   }
 }
 
+const DEFAULT_TEXT_FONT =
+  '"Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+
+function createTextDefaults({ richText = false, emptySize = null } = {}) {
+  const measurementOptions = { richText };
+  const measuredWidth = formula((self) => {
+    const text = String(self.text() ?? '');
+    if (emptySize !== null && text === '') {
+      return emptySize;
+    }
+    const naturalWidth = runtime.measureText(
+      text,
+      {
+        fontSize: self.fontSize(),
+        fontFamily: self.fontFamily(),
+        fontWeight: self.fontWeight(),
+        fontStyle: self.fontStyle(),
+        lineHeight: self.lineHeight(),
+        letterSpacing: self.letterSpacing(),
+        whiteSpace: self.whiteSpace(),
+        overflowWrap: self.overflowWrap(),
+      },
+      measurementOptions,
+    ).width;
+    if (
+      self.maxWidth() === null ||
+      self.maxWidth() === undefined ||
+      self.maxWidth() === ''
+    ) {
+      return naturalWidth;
+    }
+    const limit = Number(self.maxWidth());
+    return Number.isFinite(limit)
+      ? Math.min(naturalWidth, Math.max(0, limit))
+      : naturalWidth;
+  });
+  const measuredHeight = formula((self) => {
+    const text = String(self.text() ?? '');
+    if (emptySize !== null && text === '') {
+      return emptySize;
+    }
+    return runtime.measureText(
+      text,
+      {
+        fontSize: self.fontSize(),
+        fontFamily: self.fontFamily(),
+        fontWeight: self.fontWeight(),
+        fontStyle: self.fontStyle(),
+        lineHeight: self.lineHeight(),
+        letterSpacing: self.letterSpacing(),
+        whiteSpace: self.whiteSpace(),
+        overflowWrap: self.overflowWrap(),
+        wrapWidth: self.w(),
+      },
+      measurementOptions,
+    ).height;
+  });
+
+  return {
+    text: '',
+    color: '#111827',
+    fontFamily: DEFAULT_TEXT_FONT,
+    fontSize: 16,
+    fontWeight: 400,
+    fontStyle: 'normal',
+    lineHeight: 1.35,
+    letterSpacing: 0,
+    align: 'left',
+    selectable: false,
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+    maxWidth: null,
+    w: measuredWidth,
+    h: measuredHeight,
+  };
+}
+
+const TEXT_DEFAULTS = createTextDefaults();
+const RICH_TEXT_DEFAULTS = createTextDefaults({ richText: true });
+const LINK_TEXT_DEFAULTS = createTextDefaults({ emptySize: 0 });
+
 export class Link extends Box {
   static renderKind = 'link';
 
@@ -41,10 +122,10 @@ export class Link extends Box {
         background: 'transparent',
         cursor: 'pointer',
         tabIndex: 0,
-        focusColor: 'transparent',
       },
       options,
     );
+    applyDefaults(this, LINK_TEXT_DEFAULTS, options);
 
     this.listen('pointerenter', () => {
       this.hovered = true;
@@ -60,74 +141,9 @@ export class Text extends Component {
 
   constructor(options = {}) {
     super();
-    const measurementOptions = {
-      richText: new.target?.richText === true,
-    };
-    const measuredWidth = formula((self) => {
-      const naturalWidth = runtime.measureText(
-        self.text(),
-        {
-          fontSize: self.fontSize(),
-          fontFamily: self.fontFamily(),
-          fontWeight: self.fontWeight(),
-          fontStyle: self.fontStyle(),
-          lineHeight: self.lineHeight(),
-          letterSpacing: self.letterSpacing(),
-          whiteSpace: self.whiteSpace(),
-          overflowWrap: self.overflowWrap(),
-        },
-        measurementOptions,
-      ).width;
-      if (
-        self.maxWidth() === null ||
-        self.maxWidth() === undefined ||
-        self.maxWidth() === ''
-      ) {
-        return naturalWidth;
-      }
-      const limit = Number(self.maxWidth());
-      return Number.isFinite(limit)
-        ? Math.min(naturalWidth, Math.max(0, limit))
-        : naturalWidth;
-    });
-    const measuredHeight = formula(
-      (self) =>
-        runtime.measureText(
-          self.text(),
-          {
-            fontSize: self.fontSize(),
-            fontFamily: self.fontFamily(),
-            fontWeight: self.fontWeight(),
-            fontStyle: self.fontStyle(),
-            lineHeight: self.lineHeight(),
-            letterSpacing: self.letterSpacing(),
-            whiteSpace: self.whiteSpace(),
-            overflowWrap: self.overflowWrap(),
-            wrapWidth: self.w(),
-          },
-          measurementOptions,
-        ).height,
-    );
     applyDefaults(
       this,
-      {
-        text: '',
-        color: '#111827',
-        fontFamily:
-          '"Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
-        fontSize: 16,
-        fontWeight: 400,
-        fontStyle: 'normal',
-        lineHeight: 1.35,
-        letterSpacing: 0,
-        align: 'left',
-        selectable: false,
-        whiteSpace: 'pre-wrap',
-        overflowWrap: 'anywhere',
-        maxWidth: null,
-        w: measuredWidth,
-        h: measuredHeight,
-      },
+      new.target?.richText === true ? RICH_TEXT_DEFAULTS : TEXT_DEFAULTS,
       options,
     );
   }
@@ -136,6 +152,21 @@ export class Text extends Component {
 export class InlineText extends Text {
   static renderKind = 'richText';
   static richText = true;
+}
+
+export class Svg extends Component {
+  static renderKind = 'svg';
+
+  constructor(options = {}) {
+    super();
+    applyDefaults(
+      this,
+      {
+        svg: '',
+      },
+      options,
+    );
+  }
 }
 
 export class Input extends Component {
@@ -286,12 +317,7 @@ export class Native extends Component {
   }
 }
 
-export function resolveNativeListStyles(self) {
-  const extra = self.styles();
-  const styles =
-    extra && typeof extra === 'object' && !Array.isArray(extra)
-      ? extra
-      : {};
+export function resolveNativeListBaseStyles(self) {
   return {
     margin: '0',
     padding: '0',
@@ -308,6 +334,17 @@ export function resolveNativeListStyles(self) {
     whiteSpace: self.whiteSpace(),
     overflowWrap: self.overflowWrap(),
     userSelect: self.selectable() === true ? 'text' : 'none',
+  };
+}
+
+export function resolveNativeListStyles(self) {
+  const extra = self.styles();
+  const styles =
+    extra && typeof extra === 'object' && !Array.isArray(extra)
+      ? extra
+      : {};
+  return {
+    ...resolveNativeListBaseStyles(self),
     ...styles,
   };
 }

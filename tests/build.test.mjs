@@ -50,6 +50,34 @@ test('buildHtml escapes closing script tags inside bundled user code', async () 
   }
 });
 
+test('buildHtml inlines imported SVG files into the generated HTML', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stump_engine-svg-'));
+  const entry = path.join(directory, 'entry.js');
+  const icon = path.join(directory, 'icon.svg');
+  const output = path.join(directory, 'entry.html');
+  const { writeFile } = await import('node:fs/promises');
+
+  try {
+    await writeFile(
+      icon,
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path id="inline-svg-marker" d="M0 0h8v8H0z"/></svg>',
+      'utf8',
+    );
+    await writeFile(
+      entry,
+      'import iconSvg from "./icon.svg";\nconsole.log(iconSvg);\n',
+      'utf8',
+    );
+    await buildHtml({ entry, output });
+    const html = await readFile(output, 'utf8');
+
+    assert.match(html, /inline-svg-marker/);
+    assert.doesNotMatch(html, /from ["']\.\/icon\.svg["']/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('build command records the package version in the generated HTML', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'stump_engine-version-'));
   const packageInfo = JSON.parse(

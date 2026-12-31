@@ -573,7 +573,7 @@ npx stump_engine-build page.js --out-dir dist --minify --open</code></pre>
         <h3>先把页面说清楚</h3>
         <p>例如描述一个顶栏：顶栏占满窗口宽度、高 56、白底、贴在窗口顶部；标题距顶栏左边 24、在顶栏里垂直居中、加粗；「朋友」距顶栏右边 24、同样垂直居中，并链接到朋友区域。把这段描述直接换成代码，就是创建顶栏和文字，再用 insideLeft(header, 24)、centerInY(header)、insideRight(header, 24) 写出它们的关系。标题字号改变后，居中位置会自动跟着改变。</p>
         <h3>创建时直接链式</h3>
-        <p>定位方法会修改并返回当前组件，所以关系直接从创建表达式开始写：普通组件在构造调用后接 .insideLeft()、.centerInY() 等方法；Badge、LinkText、Button 等组合类从主组件的 .box 接。只使用主组件时，可以直接保存链式结果；如果还要访问整个组合对象，则先保存组合对象再定位 .box。换行时各方法与创建语句保持同一缩进，不再额外缩进；单个固定样式可以直接接 .setStyle(style)，条件差异仍用全局 setStyleWhen(target, condition, ...) 成组表达。</p>
+        <p>定位方法会修改并返回当前组件，所以关系直接从创建表达式开始写：普通组件和 Link 都在构造调用后接 .insideLeft()、.centerInY() 等方法；Badge、Button 等组合类从主组件的 .box 接。只使用主组件时，可以直接保存链式结果；如果还要访问整个组合对象，则先保存组合对象再定位 .box。换行时各方法与创建语句保持同一缩进，不再额外缩进；单个固定样式可以直接接 .setStyle(style)，条件差异仍用全局 setStyleWhen(target, condition, ...) 成组表达。</p>
         <h3>用关系定位</h3>
         <p>位置尽量写成组件之间的关系，而不是一串像素算术：card.box.x = () =&gt; rightOf(sidebar, 24)、card.box.y = () =&gt; below(header, 32)、labelInput.insideLeft(panel, 16).centerInY(rowInput)。宽度由左右边缘共同决定时，直接让宽度依赖这两个边缘；面板高度需要由内部内容决定时，让它依赖最后一个组件的底部减去面板顶部，不要重新累加一遍已经由 below() 摆放过的间距。只有公式确实引用自身、而公共偏移可以在代数上消掉时，才使用 fixedPoint() 标出这种伪循环。</p>
         <h3>用条件样式和组合表达变化</h3>
@@ -591,8 +591,8 @@ npx stump_engine-build page.js --out-dir dist --minify --open</code></pre>
             <span class="code-caption">page.js</span>
             <button class="copy-button" type="button">复制</button>
           </div>
-          <pre><code>import { Box, mount, viewport } from 'stump_engine';
-import { Label, rightOf } from 'stump_engine/stdlib';
+          <pre><code>import { Box, Text, mount, viewport } from 'stump_engine';
+import { rightOf } from 'stump_engine/stdlib';
 
 const box = new Box({
   x: () =&gt; 10 + 0.1 * viewport.w(),
@@ -602,7 +602,7 @@ const box = new Box({
   background: '#2557d6',
 });
 
-const label = new Label('跟随窗口移动');
+const label = new Text({ text: '跟随窗口移动' });
 label.x = () =&gt; rightOf(box, 16);
 label.y = () =&gt; box.y();
 

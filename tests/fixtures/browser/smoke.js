@@ -1,21 +1,24 @@
 import {
   Box,
   Form,
+  Input,
+  Link,
   Native,
   Style,
+  Svg,
+  Text,
   mount,
   setStyleWhen,
   viewport,
 } from '../../../engine/index.js';
 import {
   Button,
-  InputText,
-  Label,
-  LinkText,
   List,
   RichText,
+  getBounds,
   isViewportNarrow,
 } from '../../../stdlib/index.js';
+import iconSmoke from './smoke-icon.svg';
 
 const stateApp = new Box({ visible: false });
 stateApp.count = 0;
@@ -26,6 +29,7 @@ stateApp.leaveCount = 0;
 stateApp.focusCount = 0;
 stateApp.blurCount = 0;
 stateApp.clickCount = 0;
+stateApp.rotateClicks = 0;
 stateApp.borderMode = 'override';
 
 const boxHeader = new Box({
@@ -48,7 +52,8 @@ buttonCounter.box.onClick = () => {
   stateApp.count = stateApp.count() + 1;
 };
 
-const labelCount = new Label('', {
+const labelCount = new Text({
+  text: '',
   anchorId: 'label-count',
   x: 176,
   y: 100,
@@ -56,8 +61,9 @@ const labelCount = new Label('', {
 });
 labelCount.text = () => `Count:${stateApp.count()}`;
 
-const inputName = new InputText({
+const inputName = new Input({
   anchorId: 'input-name',
+  h: 42,
   x: 24,
   y: 150,
   w: 220,
@@ -67,7 +73,8 @@ inputName.onInput = () => {
   stateApp.echo = inputName.value();
 };
 
-const labelEcho = new Label('', {
+const labelEcho = new Text({
+  text: '',
   anchorId: 'label-echo',
   x: 260,
   y: 160,
@@ -76,7 +83,8 @@ const labelEcho = new Label('', {
 labelEcho.text = () => `Echo:${stateApp.echo()}`;
 
 const formLogin = new Form();
-const inputLogin = new InputText({
+const inputLogin = new Input({
+  h: 42,
   anchorId: 'input-login',
   x: 24,
   y: 210,
@@ -94,7 +102,8 @@ buttonSubmit.box.onClick = () => {
 };
 formLogin.add(inputLogin).submitButton(buttonSubmit);
 
-const labelSubmit = new Label('', {
+const labelSubmit = new Text({
+  text: '',
   anchorId: 'label-submit',
   x: 386,
   y: 220,
@@ -127,7 +136,8 @@ boxEvents.onClick = () => {
   stateApp.clickCount = stateApp.clickCount() + 1;
 };
 
-const labelEvents = new Label('', {
+const labelEvents = new Text({
+  text: '',
   anchorId: 'label-events',
   x: 470,
   y: 130,
@@ -151,14 +161,21 @@ setStyleWhen(
   new Style({ w: 320, background: '#1d4ed8' }),
 );
 
-const linkDocs = new LinkText('Docs', {
+const linkDocs = new Link({
+  text: 'Docs',
   anchorId: 'link-doc',
   x: 24,
   y: 334,
   href: '#docs',
   target: '_blank',
   rel: 'noopener',
+  color: (self) => (self.hovered() ? '#be123c' : '#16a34a'),
 });
+const linkDocsCopy = linkDocs.copy();
+linkDocsCopy.anchorId = 'link-doc-copy';
+linkDocsCopy.text = 'Copy';
+linkDocsCopy.x = 120;
+linkDocsCopy.href = '#copy';
 
 const boxBorderSides = new Box({
   anchorId: 'box-border-sides',
@@ -178,7 +195,8 @@ const boxBorderSides = new Box({
   borderLeftWidth: 0,
 });
 
-const inputBorderSides = new InputText({
+const inputBorderSides = new Input({
+  h: 42,
   anchorId: 'input-border-sides',
   x: 590,
   y: 140,
@@ -190,7 +208,8 @@ const inputBorderSides = new InputText({
   borderLeftWidth: 0,
 });
 
-const labelScroll = new Label('', {
+const labelScroll = new Text({
+  text: '',
   anchorId: 'label-scroll',
   x: 24,
   y: 384,
@@ -247,7 +266,8 @@ const textRichFixed = new RichText('fixed', {
   w: 96,
 });
 
-const labelLiteralMarkup = new Label('<strong>plain</strong>', {
+const labelLiteralMarkup = new Text({
+  text: '<strong>plain</strong>',
   anchorId: 'label-literal-markup',
   x: 320,
   y: 540,
@@ -296,6 +316,86 @@ const boxPageTail = new Box({
   y: 1900,
   w: 1,
   h: 1,
+});
+
+const boxAnimateTarget = new Box({
+  anchorId: 'box-animate-target',
+  x: 520,
+  y: 640,
+  w: 40,
+  h: 32,
+  background: '#7c3aed',
+});
+const boxAnimateFollower = new Box({
+  anchorId: 'box-animate-follower',
+  x: () => boxAnimateTarget.x() + boxAnimateTarget.w() + 16,
+  y: () => boxAnimateTarget.y(),
+  w: 32,
+  h: 32,
+  background: '#0f766e',
+});
+
+const boxRotateTarget = new Box({
+  anchorId: 'box-rotate-target',
+  x: 650,
+  y: 360,
+  w: 100,
+  h: 40,
+  rotation: 0,
+  background: '#ea580c',
+  zIndex: 50,
+  onClick() {
+    stateApp.rotateClicks = stateApp.rotateClicks() + 1;
+  },
+});
+const boxRotateFollower = new Box({
+  anchorId: 'box-rotate-follower',
+  x: 770,
+  y: 360,
+  w: 20,
+  h: 20,
+  rotation: () => boxRotateTarget.rotation() / 2,
+  background: '#0369a1',
+  zIndex: 49,
+});
+
+const stateSvg = new Box({
+  visible: false,
+  accent: '#0f766e',
+  clicks: 0,
+});
+new Svg({
+  anchorId: 'svg-smoke',
+  svg: iconSmoke,
+  x: 840,
+  y: 100,
+  w: 32,
+  h: 24,
+  opacity: 0.8,
+  zIndex: 4,
+  onClick() {
+    stateSvg.clicks = stateSvg.clicks() + 1;
+  },
+});
+new Svg({
+  anchorId: 'svg-smoke-copy',
+  svg: iconSmoke,
+  x: 880,
+  y: 100,
+  w: 32,
+  h: 24,
+});
+new Svg({
+  anchorId: 'svg-dynamic',
+  svg: () => `
+    <svg viewBox="0 0 24 24">
+      <rect data-smoke-shape="dynamic" width="24" height="24" fill="${stateSvg.accent()}"></rect>
+    </svg>
+  `,
+  x: 840,
+  y: 140,
+  w: 32,
+  h: 24,
 });
 
 const stateStableFrame = new Box({
@@ -367,5 +467,64 @@ window.__stumpTest = {
   },
   setUnorderedListOrdered(value) {
     listUnordered.ordered = Boolean(value);
+  },
+  getSvgClickCount() {
+    return stateSvg.clicks();
+  },
+  setSvgAccent(value) {
+    stateSvg.accent = String(value);
+  },
+  animateTarget(x, duration = 600, easing = 'linear') {
+    boxAnimateTarget.animate({ x: () => x }, { duration, easing });
+  },
+  animateTargetToViewport(rightGap, duration = 1200, easing = 'linear') {
+    boxAnimateTarget.animate(
+      {
+        x: () => viewport.w() - rightGap - boxAnimateTarget.w(),
+      },
+      { duration, easing },
+    );
+  },
+  getAnimatedPositions() {
+    return {
+      targetX: boxAnimateTarget.x(),
+      targetY: boxAnimateTarget.y(),
+      followerX: boxAnimateFollower.x(),
+      followerY: boxAnimateFollower.y(),
+    };
+  },
+  setRotation(angle, originX = null, originY = null) {
+    boxRotateTarget.rotation = Number(angle);
+    boxRotateTarget.rotationOriginX =
+      originX === null ? null : Number(originX);
+    boxRotateTarget.rotationOriginY =
+      originY === null ? null : Number(originY);
+  },
+  animateRotation(angle, duration = 400, easing = 'linear') {
+    boxRotateTarget.animate(
+      { rotation: () => Number(angle) },
+      { duration, easing },
+    );
+  },
+  animateRotationAndX(angle, x, duration = 400, easing = 'linear') {
+    boxRotateTarget.animate(
+      {
+        x: () => Number(x),
+        rotation: () => Number(angle),
+      },
+      { duration, easing },
+    );
+  },
+  getRotationState() {
+    return {
+      rotation: boxRotateTarget.rotation(),
+      originX: boxRotateTarget.rotationOriginX(),
+      originY: boxRotateTarget.rotationOriginY(),
+      followerRotation: boxRotateFollower.rotation(),
+      bounds: getBounds(boxRotateTarget),
+    };
+  },
+  getRotationClickCount() {
+    return stateApp.rotateClicks();
   },
 };

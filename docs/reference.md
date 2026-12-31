@@ -90,9 +90,26 @@ origin.x = 100; // title.x() 自动得到 116
 
 像 `origin` 这样的定位组件可以由页面直接创建，也可以由某个用户类实例持有。没有隐藏的坐标系或父节点自动移动规则。
 
+## 旋转与旋转支点
+
+每个可渲染组件都有以角度为单位的 `rotation`，默认值为 `0`。它和坐标一样可以是更新函数：
+
+```js
+card.rotation = () => stateCard.angle();
+```
+
+`rotationOriginX`、`rotationOriginY` 用全局窗口坐标指定旋转支点；未设置或为 `null` 的轴默认使用组件中心：
+
+```js
+card.rotationOriginX = () => pivot.x();
+card.rotationOriginY = () => pivot.y();
+```
+
+组件的 `w()`、`h()` 始终表示旋转前自身的宽高，布局函数也因此不需要改变。需要知道旋转后的水平垂直外接范围时，使用标准库的 `getBounds(component)`；它返回 `{ x, y, w, h }`，其中坐标和尺寸都包含旋转后的外接框。
+
 ## 四边边框
 
-`Box`（以及继承它的 `Link`、`Panel` 等组件）和 `Input` 用 `borderWidth`、`borderColor` 表示四边的统一默认值。需要单独调整某一边时，使用对应的宽度或颜色属性；未写的边继续采用统一值，宽度为 `0` 则明确隐藏该边：
+`Box`（以及继承它的 `Link` 等组件）和 `Input` 用 `borderWidth`、`borderColor` 表示四边的统一默认值。需要单独调整某一边时，使用对应的宽度或颜色属性；未写的边继续采用统一值，宽度为 `0` 则明确隐藏该边：
 
 ```js
 const header = new Box({
@@ -111,9 +128,9 @@ header.borderBottomColor = () => (header.active() ? '#b0472a' : '#d5dfdb');
 
 ## 单一组件与组合对象
 
-单一组件类型可以继承基础组件，例如标准库的 `Label extends Text`、`Panel extends Box`、`InputText extends Input`。
+引擎直接提供 `Box`、`Text`、`Input` 作为基础组件；需要额外领域语义时，可以在用户代码中继承它们。
 
-由多个组件组合成的控件应当是普通 JavaScript 类，不继承 `Component`。标准库的 `Button`、`Badge`、`LinkText`、`LinkButton` 都直接暴露主组件 `.box` 和文字组件 `.label`：
+由多个组件组合成的控件应当是普通 JavaScript 类，不继承 `Component`。标准库的 `Button`、`Badge`、`LinkButton` 都直接暴露主组件 `.box` 和文字组件 `.label`：
 
 ```js
 const openProject = new LinkButton({
@@ -153,7 +170,7 @@ button.destroy(); // 同时销毁 box 和 label
 class Card {
   constructor() {
     const box = new Box({ w: 240, h: 120 });
-    const title = new Label({ text: 'Card' });
+    const title = new Text({ text: 'Card' });
 
     title.x = () => box.x() + 16;
     title.y = () => box.y() + 14;
@@ -196,7 +213,7 @@ class Swatch extends Component {
   constructor() {
     super();
     this.tile = this.create(Box, { w: 40, h: 40 });
-    this.caption = this.create(Label, { text: '蓝色' });
+    this.caption = this.create(Text, { text: '蓝色' });
     this.caption.y = () => below(this.tile, 6);
   }
 }
@@ -216,16 +233,23 @@ this.title = this.create(Text, { text: '标题', fontSize: 24 });
 this.subtitle = this.create(Text, { text: '说明', color: '#637083' });
 ```
 
-`own(child)` 只显式接管已有组件的生命周期。`listen(type, handler)` 只增加事件订阅，不建立几何关系。
+`own(child)` 只显式接管已有组件的生命周期。`listen(type, handler)` 只增加事件订阅，不建立几何关系。`listenDestroy(handler)` 在组件销毁时回调一次，并返回取消订阅的函数；`isDestroyed()` 可查询组件是否已经销毁。
 
 `applyDefaults(component, typeDefaults, options)` 供组件类型作者按同一优先级初始化属性；`hasDefault(key)` 用于判断某个属性是否已被全局默认接管。
 
-## 样式类与 `setStyle()`
+## 样式对象与 `setStyle()`
 
-`Style` 是可复用的普通 JavaScript 类，不继承 `Component`，不会注册到运行时，也没有位置和渲染节点。样式实例保存普通属性值或属性更新函数，再通过 `setStyle(target, style)` 显式套用到具体组件；`target` 也可以是一组组件或样式实例。可以通过 `setStyle(derivedStyle, baseStyle)` 从一个样式实例复制出另一个样式实例：
+`setStyle(target, style)` 接受普通对象或 `Style` 实例。两者都只是属性值和属性更新函数的集合，套用时的规则完全相同：普通对象适合一次性的属性描述，需要命名、派生或跨位置复用时再用 `Style`。`Style` 不继承 `Component`，不会注册到运行时，也没有位置和渲染节点。`target` 可以是组件、另一个 `Style`，或由它们组成的一层数组：
 
 ```js
 import { Style, setStyle } from 'stump_engine';
+
+setStyle(button.box, {
+  background: '#30a0ff',
+  color: '#ffffff',
+  radius: 2,
+  padding: 6,
+});
 
 class PrimaryButtonStyle extends Style {
   background = function () {
@@ -248,23 +272,48 @@ setStyle(compactButtonStyle, primaryButtonStyle);
 setStyle(button.box, compactButtonStyle);
 ```
 
-普通函数被套用后，求值时仍以目标组件为 `this`，因此可以读取 `this.hovered()`、`this.disabled()` 等组件属性并保持响应；箭头函数则保留样式实例的词法作用域，适合读取实例中的配置。`new Style({ color: () => '#666666' })` 也可以直接创建不带子类的样式实例。
+普通函数被套用后，求值时仍以目标组件为 `this`，因此可以读取 `this.hovered()`、`this.disabled()` 等组件属性并保持响应；箭头函数则保留定义处的词法作用域，适合读取局部配置。`new Style({ color: () => '#666666' })` 可以保存一份可复用的属性集合。
 
-`setStyle()` 只覆盖来源样式声明且值不为 `undefined` 的可枚举属性。目标是组件时修改组件属性；目标也是 `Style` 实例时，把这些属性写成目标样式自己的可枚举属性，未声明的属性保持原值。属性值（包括更新函数）按引用浅复制，不复制样式实例本身，每个组件仍然独立求值。传单个目标时返回该目标，传数组时原样返回该数组。数组只接受一层，每个元素都必须是组件或 `Style`，不会自动穿透组合类或展开嵌套数组。多个样式依次应用时，后应用的属性覆盖先应用的属性。
+`setStyle()` 只覆盖来源对象声明且值不为 `undefined` 的可枚举属性。目标是组件时修改组件属性；目标也是 `Style` 实例时，把这些属性写成目标样式自己的可枚举属性，未声明的属性保持原值。属性值（包括更新函数）按引用浅复制，不复制来源对象本身，每个组件仍然独立求值。传单个目标时返回该目标，传数组时原样返回该数组。数组只接受一层，每个元素都必须是组件或 `Style`，不会自动穿透组合类或展开嵌套数组。多次调用 `setStyle()` 时，后应用的属性覆盖先应用的属性。
 
-事件属性以及 `destroy`、`copy` 等组件方法不能作为样式属性；无论是套用到组件还是复制到另一个样式，都会先检查整组目标和全部属性，因此校验失败不会产生部分修改。把样式复制到另一个样式不会重新套用已经使用原样式的组件，需要再对目标组件调用 `setStyle()`。样式实例本身不是响应式对象，修改它的普通字段不会自动刷新已经套用的组件；动态规则应写在属性更新函数中，或重新套用另一份样式。
+事件属性以及 `destroy`、`copy` 等组件方法不能作为样式属性；无论是普通对象还是 `Style`，也无论套用到组件还是复制到另一个样式，都会先检查整组目标和全部属性，因此校验失败不会产生部分修改。把属性复制到另一个 `Style` 不会重新套用已经使用原样式的组件，需要再对目标组件调用 `setStyle()`。来源对象不是被持续订阅的响应式对象，修改普通对象或 `Style` 的字段不会自动刷新已经套用的组件；动态规则应写在属性更新函数中，或重新套用另一份样式。
 
 标准库中的 `Button`、`Badge` 等组合控件不是单个组件，需要把样式套用到实际组件成员，例如主背景通常属于 `button.box`。
 
-## 条件样式与 `setStyleWhen()`
+## 通用 `styles`
 
-`setStyleWhen(target, condition, style, styleNormal?)` 在同一个调用里描述普通样式和条件下的覆盖样式。`condition` 是普通更新函数，`style` 和可选的 `styleNormal` 都是 `Style` 实例，目标可以是组件、另一个 `Style`，或由它们组成的一层数组。单个组件也可以直接调用 `component.setStyleWhen(condition, style, styleNormal?)`，参数相同但不再传入目标：
+所有组件都带 `styles` 属性，用来直接写浏览器 CSS。键名使用驼峰形式，例如 `backgroundColor`、`borderRadius`、`WebkitTextStroke`；数值会自动补上 `px`（`opacity`、`fontWeight`、`lineHeight`、`zIndex` 等无单位属性除外），字符串原样传入：
 
 ```js
-import { Style, setStyleWhen } from 'stump_engine';
+const cost = new Text({
+  text: '3',
+  color: '#ffffff',
+  styles: {
+    WebkitTextStroke: '1.2px #111111',
+    paintOrder: 'stroke fill',
+  },
+});
+```
+
+`styles` 也是普通组件属性，可以整体改写为普通对象或返回对象的更新函数。它和 `w`、`h`、`background`、`radius`、`shadow` 等正式属性最终写入同一个 CSS 属性；同一个最终属性以“后定义者覆盖先定义者”为准，与写在 `styles` 里还是直接写正式属性无关。`setStyle({ width: 200 })` 同样只是设置了一个名为 `width` 的 CSS 属性，因此也参与同一套先后比较：
+
+```js
+box.w = () => 100;
+box.setStyle({ width: '200px' }); // 后定义，宽度为 200px
+box.w = () => 120;                // 再后定义，宽度回到 120px
+```
+
+清空 `styles` 或把覆盖属性设为空字符串后，会回落到仍有定义的正式属性或 SVG 根样式。
+
+## 条件样式与 `setStyleWhen()`
+
+`setStyleWhen(target, condition, style, styleNormal?)` 在同一个调用里描述普通样式和条件下的覆盖样式。`condition` 是普通更新函数，`style` 和可选的 `styleNormal` 都可以是普通对象或 `Style` 实例；目标可以是组件、另一个 `Style`，或由它们组成的一层数组。单个组件也可以直接调用 `component.setStyleWhen(condition, style, styleNormal?)`，参数相同但不再传入目标：
+
+```js
+import { setStyleWhen } from 'stump_engine';
 import { isViewportNarrow } from 'stump_engine/stdlib';
 
-const styleTitleNarrow = new Style({ fontSize: 32 });
+const styleTitleNarrow = { fontSize: 32 };
 
 // 普通状态已经设好，只在窄屏时覆盖标题自身的属性。
 labelTitle.setStyleWhen(isViewportNarrow, styleTitleNarrow);
@@ -273,7 +322,7 @@ labelTitle.setStyleWhen(isViewportNarrow, styleTitleNarrow);
 setStyleWhen([title, subtitle], isViewportNarrow, styleHeadingNarrow);
 ```
 
-省略第四个参数时，`styleNormal` 是空的 `Style`，不会改动目标已有的普通状态。条件为真时采用 `style` 里声明的属性；条件为假时回到调用前的原属性更新函数。`style` 里没有声明的属性完全不动。
+省略第四个参数时，`styleNormal` 是空的样式来源，不会改动目标已有的普通状态。条件为真时采用 `style` 里声明的属性；条件为假时回到调用前的原属性更新函数。`style` 里没有声明的属性完全不动。
 
 标准库提供不可修改的基础样式 `styleVisible` 和 `styleHidden`。需要根据状态整组显示或隐藏时，可以直接把它们传给 `setStyleWhen()`：
 
@@ -295,14 +344,34 @@ setStyleWhen(
 setStyleWhen(
   title,
   isViewportNarrow,
-  styleTitleNarrow,
-  styleTitleWide,
+  { fontSize: 32 },
+  { fontSize: 48 },
 );
 ```
 
-这严格等价于先执行 `setStyle(title, styleTitleWide)`，再执行 `setStyleWhen(title, isViewportNarrow, styleTitleNarrow)`。条件为假时采用 `styleTitleWide`；条件为真时采用 `styleTitleNarrow`，其中没有声明的属性回落到 `styleTitleWide` 或调用前已有的值。条件由调用方显式给出；标准库的 `isViewportNarrow` 只是 `() => viewport.w() <= 640` 的普通辅助函数，并不藏在 `setStyleWhen()` 内部。
+这严格等价于先执行 `setStyle(title, { fontSize: 48 })`，再执行 `setStyleWhen(title, isViewportNarrow, { fontSize: 32 })`。条件为假时采用普通状态；条件为真时采用条件样式，其中没有声明的属性回落到普通状态或调用前已有的值。条件由调用方显式给出；标准库的 `isViewportNarrow` 只是 `() => viewport.w() <= 640` 的普通辅助函数，并不藏在 `setStyleWhen()` 内部。
 
 条件和样式中的普通函数求值时都以当前目标组件为 `this`，所以批量套用时每个组件读取自己的属性。每个目标也会分别保存被条件覆盖前的属性；条件变化后下一次读取或渲染会得到新结果。样式键同样不能是事件属性或组件保留方法，并且所有输入会在修改目标之前完成校验。
+
+## 变换过渡与 `animate()`
+
+`component.animate(style, options?)` 用来把一次位置或旋转修改交给浏览器补间。`style` 可以是普通对象或 `Style` 实例，其中所有属性都会立即写入组件的逻辑属性；只有 `x`、`y`、`rotation` 会在浏览器中形成过渡。`options.duration` 是毫秒数，默认 `300`；`options.easing` 是 CSS 缓动名称，默认 `'ease'`。方法返回组件本身，可以继续链式调用：
+
+```js
+boxCard.animate(
+  {
+    x: () => viewport.w() - boxCard.w() - 24,
+    rotation: 12,
+  },
+  { duration: 600, easing: 'ease-out' },
+);
+```
+
+调用发生时，`boxCard.x()` 和 `boxCard.rotation()` 已经得到新结果，依赖它们的组件也会立即得到新的逻辑值。浏览器随后从当前画面状态过渡到目标状态；目标组件和读取其 `x`、`y`、`rotation` 的可见组件会使用相同的持续时间和缓动同步变化，因此“小卡片跟随大卡片”或“子组件跟随父组件旋转”之类的公式关系不会在动画中被拆开。
+
+动画只补间位置与旋转，不处理尺寸、颜色、透明度或旋转支点等属性；这些属性仍然立即生效。滚动偏移也不参与补间，页面滚动的现有处理不受影响。过渡期间再次调用 `animate()`，浏览器会从当前画面状态继续到新目标；响应式公式在过渡尚未结束时改变目标，也会沿当前过渡继续。没有正在运行的过渡时，普通公式变化仍然立即更新，不会自动产生动画。
+
+实现使用浏览器原生的 CSS `translate`、`rotate` 过渡，不启动 JavaScript 逐帧循环，也不要求用户写 CSS。旋转是组件属性，动画结束、卸载或重新挂载后都会保留最终角度。过渡结束或被新动画替代后，引擎会清理临时过渡设置；组件卸载时同样会清理监听器和定时器。
 
 ## 组合容器与整组显隐
 
@@ -339,6 +408,8 @@ setVisibleWhen(login.group, () => mode.isLogin());
 
 组在构造后新增成员时，可以调用 `group.add(...members)`；直接把新成员赋到对象属性上再调用 `group.refresh()` 重新扫描也可以。`add()` 接收组件、组合或包含它们的数组和普通对象，重复成员会去重。`setStackX()`、`setStackY()` 的返回值也属于组合成员，隐藏组合时它和布局成员的可见性会一起变化。
 
+`group.remove(...members)` 只把成员移出当前组，不销毁组件；即使该成员仍被组的宿主对象引用，后续 `refresh()` 也不会把它自动加回来。再次调用 `group.add(member)` 可以恢复归属。`group.disband()` 解散整个组及其嵌套成员关系，但同样不销毁组件，解散后的组不能重新加入成员。`group.destroyMembers()` 销毁当前组直接或经子组管理的全部组件并清理它们的组关系，组本身仍可继续加入新成员。组件调用 `destroy()` 时，也会自动从所有所属组移出。
+
 需要连续创建一组尚未持有引用的独立组件时，可以使用收集区间：
 
 ```js
@@ -359,22 +430,22 @@ groupDecks.endCollect();
 
 收集按组件创建时间判定归属。引用一个已有组件不会把它加入当前组；`copy()`、`copyMirror()` 等创建出的新组件则属于当前收集组。页面只是把 `Group` 用作页面组的一种用法，并非特殊类型。顶栏、提示层这类跨页共享组件应放在收集区间之外，或者放进独立的共享组。
 
-`Button`、`Field`、`Badge`、`LinkText`、`LinkButton` 已经自带自己的 `.group`。`copyComposite()` 和这些控件的 `.copy()` 会为副本重建独立的组合关系，复制后的显隐条件不会互相牵连。
+`Button`、`Field`、`Badge`、`LinkButton` 已经自带自己的 `.group`。`copyComposite()` 和这些控件的 `.copy()` 会为副本重建独立的组合关系，复制后的显隐条件不会互相牵连。
 
 ## 表单归属与提交
 
 `Form` 是引擎提供的普通 JavaScript 对象，不是组件。它不占位置、不建立组件树，也不管理控件的创建与销毁。你可以先创建输入框和按钮，之后再决定哪些控件属于同一个表单：
 
 ```js
-import { Form, mount } from 'stump_engine';
-import { Button, InputText } from 'stump_engine/stdlib';
+import { Form, Input, mount } from 'stump_engine';
+import { Button } from 'stump_engine/stdlib';
 
-const account = new InputText({
+const account = new Input({
   name: 'user_id',
   autocomplete: 'username',
 });
 
-const password = new InputText({
+const password = new Input({
   inputType: 'password',
   name: 'user_password',
   autocomplete: 'current-password',
@@ -399,17 +470,17 @@ mount();
 
 ## 文字与浏览器自动换行
 
-`Text` 和 `Label` 默认使用浏览器原生换行，保留文本里的 `\n`，并在长单词无法放入当前宽度时允许断开。直接给 `w` 是固定宽度；给 `maxWidth` 表示文字原本更窄时保持自然宽度，超过上限后才收窄并换行：
+`Text` 默认使用浏览器原生换行，保留文本里的 `\n`，并在长单词无法放入当前宽度时允许断开。直接给 `w` 是固定宽度；给 `maxWidth` 表示文字原本更窄时保持自然宽度，超过上限后才收窄并换行：
 
 ```js
-const description = new Label({
+const description = new Text({
   text: '可以在固定宽度内自动换行的说明文字',
   maxWidth: () => card.w() - cardPadding() * 2,
   x: () => card.x() + cardPadding(),
   y: () => below(title, 8),
 });
 
-const next = new Label({
+const next = new Text({
   text: '跟随说明文字的实际高度',
   x: () => description.x(),
   y: () => below(description, 8),
@@ -431,7 +502,7 @@ const textIntro = new RichText(
 
 `text` 仍然保存用户写下的字符串。浏览器端直接使用浏览器原生的 HTML 解析器识别常见行内标记，再只复制允许的节点，因此实体、嵌套和常见 HTML 书写习惯都由浏览器处理。允许 `strong`、`b`、`em`、`i`、`code`、`u`、`s`、`a` 和 `br`；`a` 只接受经过筛选的 `href`、`target`、`rel`。链接允许相对地址、页内 `#`、`http:`、`https:`、`mailto:` 和 `tel:`，拒绝 `javascript:`、`data:`、`vbscript:` 及协议相对地址。
 
-未知容器只去掉外壳并保留其中的文字；`script`、`style`、图片、表单控件、嵌入内容等整段忽略。元素上的事件属性、内联样式和其他未知属性都不会保留。它不是任意 HTML 容器，不执行脚本，也不提供自定义标签或 CSS。普通 `Text` 和 `Label` 仍然按字面显示标签。
+未知容器只去掉外壳并保留其中的文字；`script`、`style`、图片、表单控件、嵌入内容等整段忽略。元素上的事件属性、内联样式和其他未知属性都不会保留。它不是任意 HTML 容器，不执行脚本，也不提供自定义标签或 CSS。普通 `Text` 仍然按字面显示标签。
 
 `RichText` 与 `Text` 共用同一套浏览器排版测量，`maxWidth`、固定 `w`、自动换行和 `below()` 的语义相同。渲染节点和测量探针使用同一套白名单构造规则，所以换行高度与页面上的实际高度一致。引擎的 `InlineText` 使用 16px 默认字号；标准库 `RichText` 使用主题字体、14px 字号和 1.4 行高，并允许其中的链接接收点击。Node 环境只对白名单文本做粗略估算，用于运行时测试。
 
@@ -450,13 +521,51 @@ const listBoundary = new List(
   },
 );
 
-const labelAfter = new Label('列表之后')
+const labelAfter = new Text({ text: '列表之后' })
 .below(listBoundary, 16);
 ```
 
-`List` 默认生成原生 `<ul>` 和 `<li>`。`ordered: true` 改为 `<ol>`，`start` 和 `reversed` 对应浏览器原生编号属性；`indent` 设置列表左侧缩进。`items` 可以是静态数组，也可以是读取状态的更新函数；修改它以后，浏览器内容和组件宽度、高度会一起更新。`NativeList` 同样支持 `styles` 和 `attributes` 覆盖原生样式和属性。
+`List` 默认生成原生 `<ul>` 和 `<li>`。`ordered: true` 改为 `<ol>`，`start` 和 `reversed` 对应浏览器原生编号属性；`indent` 设置列表左侧缩进。`items` 可以是静态数组，也可以是读取状态的更新函数；修改它以后，浏览器内容和组件宽度、高度会一起更新。`NativeList` 同样适用通用 `styles`，并可用 `attributes` 覆盖原生属性。
 
 列表项会继承组件上的字体、字号、行高、颜色与换行属性，`whiteSpace` 和 `overflowWrap` 的语义与 `Text` 一致。浏览器端直接使用真实 `<ul>` / `<ol>` 探针测量折行后的尺寸，因此 `below(listBoundary, 16)` 会根据整个列表的实际高度定位；Node 环境只提供近似估算，用于运行时测试。`List` 不是容器，不会建立 Stump 组件树，也不会把 `<li>` 变成可定位的 Stump 组件。
+
+## SVG 组件
+
+`Svg` 是一个由 Stump 定位、内部承载真实 SVG 文档的叶组件。它没有 Stump 子组件；SVG 里的 `path`、`g` 等内容只是同一个组件内部的图形，不参与组件树或 Stump 布局：
+
+```js
+const iconBookmark = new Svg({
+  svg: `
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6 3h12v18l-6-4-6 4z" />
+    </svg>
+  `,
+  x: () => rightOf(labelTitle, 8),
+  y: (self) => centerInY(labelTitle, self),
+  w: 24,
+  h: 24,
+});
+```
+
+`svg` 是普通组件属性，和其他属性一样保存更新函数：可以传入完整 SVG 字符串，也可以用 `(self) => ...` 根据状态返回字符串。浏览器使用 SVG 命名空间创建根节点，保留 `viewBox`、`preserveAspectRatio`、渐变、滤镜、`<style>` 以及根节点上不属于外框的 SVG 属性。Stump 继续管理根节点的 `x`、`y`、`w`、`h`、显隐、层级、透明度、光标和 `onClick` 等事件；SVG 根节点的 `width`、`height`、`x`、`y`、`style`、`class`、`id` 和 `transform` 不会覆盖 Stump 外框。
+
+需要把图形作为单独文件维护时，可以把完整的 `.svg` 文件作为文本模块导入，再交给 `Svg`：
+
+```js
+import iconBookmark from './icon-bookmark.svg';
+
+const iconBookmarkView = new Svg({
+  svg: iconBookmark,
+  x: 24,
+  y: 80,
+  w: 24,
+  h: 24,
+});
+```
+
+构建单文件 HTML 时，导入的 `.svg` 文件会内联进产物；本地开发服务器也按文本模块提供 `.svg` 文件。同一份 SVG 被多个 `Svg` 实例使用时，引擎会为每个实例重写内部 `id`，并同步改写 `href="#id"`、`aria-labelledby`、`aria-describedby`、`url(#id)` 以及 `<style>` 中的 `#id` 选择器，避免渐变、裁剪路径等引用互相冲突。
+
+`Svg` 保留完整 SVG 内容，不按白名单过滤元素、脚本或事件属性。它适合渲染项目内或可信来源的 SVG；不要把未经处理的第三方 SVG 直接当作安全内容。SVG 内部的图形节点不是独立 Stump 组件，也不会建立局部 Stump 坐标；`x()`、`y()`、`w()`、`h()` 仍表示整个叶组件的全局窗口坐标和外框。
 
 ## 原生 DOM 组件
 
@@ -494,7 +603,7 @@ chartBox.onClick = (event) => {
 
 标准库位于 `stdlib/index.js`。
 
-布局函数：`xMid`、`yMid`、`centerInX`、`centerInY`、`rightOf`、`below`、`leftOf`、`above`、`insideLeft`、`insideRight`、`insideTop`、`insideBottom`、`topEdge`、`bottomEdge`、`leftEdge`、`rightEdge`、`span`、`clamp`、`centerOffset`、`fitWidth`、`getLineHeight`、`setStackX`、`setStackY`，以及返回 `viewport.w() <= 640` 的条件函数 `isViewportNarrow`。基础样式 `styleVisible` 和 `styleHidden` 分别只声明 `visible: true` 和 `visible: false`。它们读取组件时使用 `component.x()`、`component.w()` 等当前值：
+布局函数：`xMid`、`yMid`、`getBounds`、`centerInX`、`centerInY`、`rightOf`、`below`、`leftOf`、`above`、`insideLeft`、`insideRight`、`insideTop`、`insideBottom`、`topEdge`、`bottomEdge`、`leftEdge`、`rightEdge`、`span`、`clamp`、`centerOffset`、`fitWidth`、`getLineHeight`、`setStackX`、`setStackY`，以及返回 `viewport.w() <= 640` 的条件函数 `isViewportNarrow`。基础样式 `styleVisible` 和 `styleHidden` 分别只声明 `visible: true` 和 `visible: false`。它们读取组件时使用 `component.x()`、`component.w()` 等当前值：
 
 ```js
 b.x = () => rightOf(a, 14);
@@ -505,22 +614,27 @@ d.y = () => below(c, 12);
 标准库也会把同一组定位能力安装为组件方法。每个方法修改当前组件的对应属性后返回当前组件，所以可以直接从创建表达式开始链式调用；方法续行与创建语句保持同一缩进，不再额外缩进。连续定位同一坐标时，后一次调用覆盖前一次：
 
 ```js
-const labelTitle = new Label('Rotor', {
+const labelTitle = new Text({
+  text: 'Rotor',
   fontSize: 48,
 })
 .below(labelEyebrow, 12);
 ```
 
+`getBounds(box)` 读取 `x`、`y`、`w`、`h`、`rotation` 和旋转支点，返回旋转后的轴对齐外接框 `{ x, y, w, h }`。它不改写组件属性，也不把旋转写回 `w()`、`h()`。
+
 组合类本身不是 `Component`，它的链式定位接在主组件上。只需要主组件时，可以直接保存 `.box` 链式调用的结果：
 
 ```js
-const boxFriends = new LinkText('朋友', { href: '#friends' })
-.box
+const linkFriends = new Link({
+  text: '朋友',
+  href: '#friends',
+})
 .insideRight(boxHeader, 24)
 .centerInY(boxHeader);
 ```
 
-如果之后还需要访问整个组合对象，例如 `friends.label`、`friends.group` 或 `friends.copy()`，就先保存 `new LinkText(...)`，再定位 `friends.box`；不要为了链式调用丢掉后续还要使用的组合对象。
+`Link` 是普通组件，构造后可以直接继续定位、设置样式和复制。带文字的 `Link` 对应一个真实的 `<a>`，文字是该元素自身的内容，不再存在单独的 `.box` 或 `.label`；没有文字时，它仍可作为链接盒子使用。只有还需要访问整个组合对象时，才需要保留 `Badge`、`Button` 等对象，再定位它们的 `.box`。
 
 定位方法有 `below(reference, gap?)`、`above(reference, gap?)`、`leftOf(reference, gap?)`、`rightOf(reference, gap?)`、`insideLeft(reference, padding?)`、`insideRight(reference, padding?)`、`insideTop(reference, padding?)`、`insideBottom(reference, padding?)`、`centerInX(reference)` 和 `centerInY(reference)`。`gap` 与 `padding` 可以是数值或读取当前值的更新函数，例如 `.below(anchor, getSectionPadding)`。这些方法仍然只是给普通属性写入更新函数，不创建游标、容器或组件树，也没有“上一个组件”。`setStyle(style)` 和 `setStyleWhen(condition, style, styleNormal?)` 都可以直接放进单个组件的创建链；多个目标或 `Style` 对象之间的条件复制仍使用全局 `setStyleWhen(target, ...)`。这些能力都不依赖标准库。
 
@@ -546,7 +660,11 @@ const footer = setStackY([status, actions], {
 传入 `frame` 时，布局以这个普通组件作为外框：成员从框内按 `padding` 缩进，`frame.w()` 和 `frame.h()` 根据内容与四周 `padding` 计算：
 
 ```js
-const toolbar = new Panel();
+const toolbar = new Box({
+  background: theme.colorSurface,
+  borderColor: theme.colorBorder,
+  borderWidth: 1,
+});
 
 const buttons = setStackX([save, cancel], {
   frame: toolbar,
@@ -585,15 +703,14 @@ const panel = new Box({
 
 控件：
 
-- `Label`、`RichText`、`List`、`Panel`、`InputText`：分别继承 `Text`、`InlineText`、`NativeList`、`Box`、`Input` 的单一组件。
+- `RichText`、`List`：分别继承 `InlineText`、`NativeList` 的单一组件。
 - `Field`：普通组合类，`.box`（也写作 `.input`）是输入框，`.label` 是标签；标签决定整体顶部位置，输入框默认位于标签下方 8px，`.group` 管理整组显隐。
 - `Badge`：普通组合类，持有 `.box`、`.label` 和 `.group`。
 - `Button`：普通组合类，`.box` 是原生 `<button>` 组件并保存事件和交互状态，`.label` 保存文字，`.group` 管理整组显隐。
-- `LinkText`：普通组合类，`.box` 是原生 `Link`，`.label` 是文字，`.group` 管理整组显隐。
 - `LinkButton`：普通组合类，`.box` 是原生 `Link` 并提供按钮式外观，`.label` 是文字，`.group` 管理整组显隐。
 - `theme`：标准库控件使用的默认字体和颜色表。
 
-`copyComposite(source, factory?)` 复制由多个独立组件组成的普通对象。`Field`、`Badge`、`Button`、`StyleButton`、`LinkText`、`LinkButton` 也各自提供 `.copy(factory?)`；默认工厂会重新执行对应构造函数，因此构造函数里建立的监听会随副本重新建立。
+`copyComposite(source, factory?)` 复制由多个独立组件组成的普通对象。`Field`、`Badge`、`Button`、`StyleButton`、`LinkButton` 也各自提供 `.copy(factory?)`；默认工厂会重新执行对应构造函数，因此构造函数里建立的监听会随副本重新建立。
 
 `Field` 的构造选项除了 `label` 和 `labelGap` 外都交给输入框，例如：
 
@@ -607,7 +724,7 @@ const account = new Field('账号', {
 });
 ```
 
-`Field` 和 `Badge`、`Button`、`LinkText`、`LinkButton` 的文字成员默认跟随主组件的 `visible`。隐藏输入框或按钮的 `.box` 时，对应标签也会一起隐藏；仍可单独替换 `.label.visible` 来覆盖这条默认规则。
+`Field` 和 `Badge`、`Button`、`LinkButton` 的文字成员默认跟随主组件的 `visible`。隐藏输入框或按钮的 `.box` 时，对应标签也会一起隐藏；仍可单独替换 `.label.visible` 来覆盖这条默认规则。
 
 ## 页面滚动、链接与锚点
 
@@ -615,12 +732,10 @@ const account = new Field('账号', {
 
 ```js
 const projectsLink = new Link({
+  text: '跳到项目',
   x: 16,
   y: 16,
-  w: 96,
-  h: 36,
   href: '#projects',
-  ariaLabel: '跳到项目',
 });
 
 const projects = new Box({
@@ -635,6 +750,8 @@ const projects = new Box({
 const mounted = mount({ scroll: true });
 mounted.scrollTo('projects', { behavior: 'auto' });
 ```
+
+`Link` 继承自 `Box`，渲染为真实的 `<a>` 元素。传入 `text` 时，默认宽度和高度由这段文字测量得出，文字样式使用与 `Text` 相同的属性，例如 `fontSize`、`fontWeight`、`lineHeight` 和 `color`；修改 `text` 后尺寸会自动更新。显式设置 `w` 或 `h` 时会覆盖自动测量。`hovered` 是链接自身的布尔状态，可以直接在样式更新函数中读取，例如 `color: (self) => (self.hovered() ? '#8e3820' : '#63767b')`。不写 `text` 时，默认尺寸是 `0 × 0`，适合作为外部文字或卡片背后的链接盒子。`Link.copy()` 与其他组件一样复制为独立组件。`Link` 默认沿用普通组件的焦点颜色；需要隐藏焦点轮廓的链接盒可以显式设置 `focusColor: 'transparent'`。
 
 `anchorId` 会渲染为 DOM `id`，普通 `href="#projects"` 链接可以直接触发根容器滚动。带哈希打开页面时，引擎也会在挂载后自动定位到对应锚点。`mounted.scrollTo()` 接受数字、`'#id'`、`'id'` 或组件对象；`behavior` 默认是 `'smooth'`，传 `'auto'` 可立即定位。滚动条和惯性仍由浏览器提供，并在 `scrollY = 0` 的布局状态计算页面高度。
 
@@ -715,7 +832,7 @@ const b = a.copy(() => {
 class Switch {
   constructor() {
     const box = new Box();
-    const label = new Label('关闭');
+    const label = new Text({ text: '关闭' });
     box.label = label;
     label.box = box;
     label.x = (self) => centerInX(self.box, self);
@@ -816,17 +933,17 @@ snapshot.x(); // 12，不影响 a
 
 `engine/index.js` 导出：
 
-- `Component`：组件基类，提供 `create()`、`setDefaults()`、`own()`、`listen()`、`setStyle()`、`setStyleWhen()`、`destroy()`、`copy()`、`copyMirror()`、`copySnapshot()` 和 `restoreFormulas()`。
+- `Component`：组件基类，提供 `create()`、`setDefaults()`、`own()`、`listen()`、`listenDestroy()`、`isDestroyed()`、`setStyle()`、`setStyleWhen()`、`animate()`、`destroy()`、`copy()`、`copyMirror()`、`copySnapshot()` 和 `restoreFormulas()`。
 - `installComponentMethods(methods)`：把一组方法安装到 `Component.prototype` 并把方法名列为保留属性；标准库用它安装定位方法，校验失败时不会产生部分安装。
 - `Style`：保存可复用属性更新函数的普通类，不是组件，不参与渲染或生命周期。
-- `setStyle(target, style)`：把样式实例声明的属性套用到组件、其他样式实例或它们的一层数组，原样返回 `target`。
+- `setStyle(target, style)`：把普通对象或 `Style` 实例声明的属性套用到组件、其他样式实例或它们的一层数组，原样返回 `target`。
 - `setStyleWhen(target, condition, style, styleNormal?)`：对一个目标或一层目标数组先应用可选的普通样式，再在条件为真时用 `style` 覆盖各自属性；省略 `styleNormal` 时只叠加条件覆盖，原样返回 `target`。
 - `setDefaults(properties)`：设置之后新建组件使用的全局默认表；`setDefaults({})` 清空。
 - `applyDefaults(component, typeDefaults, options?)`、`hasDefault(key)`：供组件类型使用的默认值分层辅助函数。
 - `formula(recipe)`：为一类依赖当前组件自身的公式保存可重建的配方。
 - `copyObject(source, factory?)`：复制普通组合对象及其组件图，保持共享引用与循环引用，并把组合内部的组件引用改接到新副本；传入组件时转调该组件的 `.copy(factory?)`。
 - `fixedPoint(initial, recipe)`：为显式标记的自引用公式求取自洽结果；普通循环仍然报错。
-- `Box`、`Text`、`InlineText`、`Input`、`Link`、`Native`、`NativeList`：基础渲染组件；`InlineText` 用浏览器原生 HTML 解析器处理白名单行内标记，`Native` 用 `tagName` 创建任意 HTML 元素，并通过 `onMount(element)` 把节点内部交给原生代码管理，`NativeList` 用真实的 `<ul>` / `<ol>` 和 `<li>` 表示原生列表。
+- `Box`、`Text`、`InlineText`、`Input`、`Link`、`Native`、`NativeList`、`Svg`：基础渲染组件；`Link` 直接把可选的 `text` 渲染在真实的 `<a>` 元素中，`InlineText` 用浏览器原生 HTML 解析器处理白名单行内标记，`Native` 用 `tagName` 创建任意 HTML 元素，并通过 `onMount(element)` 把节点内部交给原生代码管理，`NativeList` 用真实的 `<ul>` / `<ol>` 和 `<li>` 表示原生列表，`Svg` 直接渲染完整的可信 SVG 文档并隔离实例内部的 `id`。
 - `Form`：管理独立输入框和提交按钮在浏览器中的表单归属；不是组件，不建立组件树，也不销毁控件。
 - `viewport`：响应式可视区对象，包含更新函数属性 `w`、`h` 和当前滚动偏移 `scrollY`。窗口坐标下，固定元素不依赖 `scrollY`，页面内容通常写成 `() => 文档坐标 - viewport.scrollY()`。
 - `mount(options?)`：注入引擎样式、创建根节点并开始渲染。`mount({ scroll: true })` 启用根容器的原生滚动，并返回带 `root`、`render()`、`scrollTo()` 和 `unmount()` 的挂载句柄。

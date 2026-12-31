@@ -59,6 +59,7 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
 };
 
 function send(response, status, body, type = 'text/plain; charset=utf-8') {
@@ -140,9 +141,19 @@ const server = createServer(async (request, response) => {
     }
 
     const content = await readFile(filePath);
+    const extension = path.extname(filePath).toLowerCase();
+    if (extension === '.svg') {
+      const moduleCode = `export default ${JSON.stringify(content.toString('utf8'))};`;
+      response.writeHead(200, {
+        'Content-Type': 'text/javascript; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      response.end(request.method === 'HEAD' ? undefined : moduleCode);
+      return;
+    }
     response.writeHead(200, {
       'Content-Type':
-        MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
+        MIME_TYPES[extension] || 'application/octet-stream',
       'Cache-Control': 'no-store',
     });
     response.end(request.method === 'HEAD' ? undefined : content);

@@ -1,6 +1,7 @@
 import {
   Box,
   Style,
+  Text,
   downloadBlob,
   listenGlobal,
   mount,
@@ -16,7 +17,6 @@ import {
   FilePicker,
   Group,
   ImageBox,
-  Label,
   NumberInput,
   RangeInput,
   SelectBox,
@@ -668,7 +668,8 @@ const checkboxUrlSafe = new CheckboxInput({
     updateTextConversion();
   },
 });
-const labelUrlSafe = new Label('URL 安全', {
+const labelUrlSafe = new Text({
+  text: 'URL 安全',
   fontSize: 12,
   color: COLORS.inkSoft,
   pointerEvents: 'auto',
@@ -686,7 +687,8 @@ const checkboxWrapOutput = new CheckboxInput({
     updateTextConversion();
   },
 });
-const labelWrapOutput = new Label('自动换行', {
+const labelWrapOutput = new Text({
+  text: '自动换行',
   fontSize: 12,
   color: COLORS.inkSoft,
   pointerEvents: 'auto',
@@ -734,18 +736,21 @@ function getTextTitleTop() {
   );
 }
 
-const labelInputTitle = new Label('输入', {
+const labelInputTitle = new Text({
+  text: '输入',
   fontSize: 14,
   fontWeight: 700,
   lineHeight: 1.3,
+  pointerEvents: 'none',
   zIndex: 46,
 });
 
-const labelInputMeta = new Label({
+const labelInputMeta = new Text({
   text: () => stateApp.inputMeta(),
   fontSize: 11,
   color: COLORS.inkFaint,
   whiteSpace: 'nowrap',
+  pointerEvents: 'none',
   zIndex: 46,
 });
 
@@ -795,24 +800,29 @@ function getOutputTitleTop() {
     : getTextTitleTop();
 }
 
-const labelOutputTitle = new Label('输出', {
+const labelOutputTitle = new Text({
+  text: '输出',
   fontSize: 14,
   fontWeight: 700,
   lineHeight: 1.3,
+  pointerEvents: 'none',
   zIndex: 46,
 });
 
-const labelOutputMeta = new Label({
+const labelOutputMeta = new Text({
   text: () => stateApp.outputMeta(),
   fontSize: 11,
   color: COLORS.inkFaint,
   whiteSpace: 'nowrap',
+  pointerEvents: 'none',
   zIndex: 46,
 });
 
-const labelOutputFont = new Label('字体', {
+const labelOutputFont = new Text({
+  text: '字体',
   fontSize: 11,
   color: COLORS.inkSoft,
+  pointerEvents: 'none',
   zIndex: 47,
 });
 const selectOutputFont = new SelectBox({
@@ -832,9 +842,11 @@ const selectOutputFont = new SelectBox({
   },
 });
 
-const labelOutputFontSize = new Label('字号', {
+const labelOutputFontSize = new Text({
+  text: '字号',
   fontSize: 11,
   color: COLORS.inkSoft,
+  pointerEvents: 'none',
   zIndex: 47,
 });
 const rangeOutputFontSize = new RangeInput({
@@ -850,18 +862,21 @@ const rangeOutputFontSize = new RangeInput({
   onInput: () => setOutputFontSize(rangeOutputFontSize.getValue()),
 });
 
-const labelOutputFontSizeValue = new Label({
+const labelOutputFontSizeValue = new Text({
   text: () => `${stateApp.outputFontSize()}px`,
   w: 30,
   fontSize: 11,
   color: COLORS.ink,
   whiteSpace: 'nowrap',
+  pointerEvents: 'none',
   zIndex: 47,
 });
 
-const labelOutputLineHeight = new Label('行距', {
+const labelOutputLineHeight = new Text({
+  text: '行距',
   fontSize: 11,
   color: COLORS.inkSoft,
+  pointerEvents: 'none',
   zIndex: 47,
 });
 const numberOutputLineHeight = new NumberInput({
@@ -1109,11 +1124,12 @@ class StatusBar {
     });
     this.dot.insideLeft(this.box, 14)
     .centerInY(this.box);
-    this.label = new Label({
+    this.label = new Text({
       text: options.text,
       fontSize: 12,
       color: options.color,
       whiteSpace: options.whiteSpace,
+      pointerEvents: 'none',
       zIndex: zIndex + 2,
     });
     this.label.rightOf(this.dot, 10)
@@ -1291,16 +1307,19 @@ class MetricCell {
       borderWidth: 1,
       zIndex: 3,
     });
-    this.labelCaption = new Label(caption, {
+    this.labelCaption = new Text({
+      text: caption,
       fontSize: 10,
       color: COLORS.inkFaint,
+      pointerEvents: 'none',
       zIndex: 4,
     });
-    this.labelValue = new Label({
+    this.labelValue = new Text({
       text: textValue,
       fontSize: 13,
       fontWeight: 700,
       whiteSpace: 'nowrap',
+      pointerEvents: 'none',
       zIndex: 4,
     });
     this.labelCaption.insideLeft(this.box, 16)
@@ -1330,20 +1349,23 @@ class DetailPane {
       borderWidth: 0,
       zIndex: 3,
     });
-    this.labelTitle = new Label(options.title, {
+    this.labelTitle = new Text({
+      text: options.title,
       fontSize: 14,
       fontWeight: 700,
+      pointerEvents: 'none',
       zIndex: 4,
     });
     this.labelTitle.insideLeft(this.head, 13)
     .centerInY(this.head);
-    this.labelBadge = new Label({
+    this.labelBadge = new Text({
       text: options.badge.text,
       fontSize: options.badge.chip ? 9 : 11,
       fontWeight: options.badge.chip ? 700 : 400,
       letterSpacing: options.badge.chip ? 0.7 : 0,
       color: options.badge.chip ? COLORS.inkStrong : COLORS.inkFaint,
       whiteSpace: options.badge.chip ? 'nowrap' : 'normal',
+      pointerEvents: 'none',
       zIndex: options.badge.chip ? 5 : 4,
     });
     if (options.badge.chip) {
@@ -1521,25 +1543,29 @@ setVisibleWhen(
   () => stateApp.inspectPreviewMode() === 'image',
 );
 
-const labelInspectPreviewSymbol = new Label('01', {
+const labelInspectPreviewSymbol = new Text({
+  text: '01',
   fontFamily: FONT_MONO,
   fontSize: 24,
   color: COLORS.inkSoft,
+  pointerEvents: 'none',
   zIndex: 4,
 });
-const labelInspectPreviewTitle = new Label({
+const labelInspectPreviewTitle = new Text({
   text: () => stateApp.inspectPreviewTitle(),
   fontSize: 13,
   fontWeight: 700,
   color: COLORS.inkSoft,
+  pointerEvents: 'none',
   zIndex: 4,
 });
-const labelInspectPreviewMessage = new Label({
+const labelInspectPreviewMessage = new Text({
   text: () => stateApp.inspectPreviewMessage(),
   maxWidth: 260,
   fontSize: 11,
   color: COLORS.inkFaint,
   align: 'center',
+  pointerEvents: 'none',
   zIndex: 4,
 });
 const stackInspectPreviewMessage = setStackY(
@@ -1644,11 +1670,12 @@ const boxToast = new Box({
   pointerEvents: 'none',
   zIndex: 100,
 });
-const labelToast = new Label({
+const labelToast = new Text({
   text: () => stateApp.toastText(),
   fontSize: 12,
   color: COLORS.surface,
   whiteSpace: 'nowrap',
+  pointerEvents: 'none',
   zIndex: 102,
 })
 .centerInX(boxToast)

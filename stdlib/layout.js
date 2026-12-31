@@ -406,6 +406,71 @@ export function yMid(component) {
   return topEdge(component) + component.h() / 2;
 }
 
+function readRotationOrigin(component, key, fallback) {
+  const reader = component[key];
+  if (typeof reader !== 'function') {
+    return fallback;
+  }
+  const value = reader();
+  if (value === null || value === undefined || value === '') {
+    return fallback;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+export function getBounds(component) {
+  const x = component.x();
+  const y = component.y();
+  const w = component.w();
+  const h = component.h();
+  const rotation = typeof component.rotation === 'function'
+    ? Number(component.rotation())
+    : 0;
+  if (!Number.isFinite(rotation) || rotation % 360 === 0) {
+    return { x, y, w, h };
+  }
+
+  const centerX = x + w / 2;
+  const centerY = y + h / 2;
+  const originX = readRotationOrigin(
+    component,
+    'rotationOriginX',
+    centerX,
+  );
+  const originY = readRotationOrigin(
+    component,
+    'rotationOriginY',
+    centerY,
+  );
+  const radians = rotation * Math.PI / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const corners = [
+    [x, y],
+    [x + w, y],
+    [x, y + h],
+    [x + w, y + h],
+  ].map(([cornerX, cornerY]) => {
+    const offsetX = cornerX - originX;
+    const offsetY = cornerY - originY;
+    return [
+      originX + cos * offsetX - sin * offsetY,
+      originY + sin * offsetX + cos * offsetY,
+    ];
+  });
+  const rotatedX = corners.map(([cornerX]) => cornerX);
+  const rotatedY = corners.map(([, cornerY]) => cornerY);
+  const minX = Math.min(...rotatedX);
+  const minY = Math.min(...rotatedY);
+  return {
+    x: minX,
+    y: minY,
+    w: Math.max(...rotatedX) - minX,
+    h: Math.max(...rotatedY) - minY,
+  };
+}
+
 export function topEdge(component, offset = 0) {
   return component.y() + offset;
 }

@@ -6,26 +6,27 @@ Stump Engine 是一个用 JavaScript 直接描述界面的浏览器 UI 引擎。
 
 项目介绍页由 Stump 自己写成：<https://helicbamboo.github.io/stump_engine/>。
 
-当前版本是 `0.1.18`，仍属于早期原型。它已经能用于个人页面和内部项目，也通过了现代浏览器中的交互与生命周期测试，但还不是可以直接替换生产 UI 框架的成熟版本。项目已经发布到 npm registry，可以直接安装。
+当前版本是 `0.1.27`，已经发布到 npm registry，可以直接安装。它适合构建完整页面、工具界面和可独立打开的单文件 HTML，也通过了现代浏览器中的交互与生命周期测试。公共 API 仍在快速演进，具体限制见下面的[已知限制](#已知限制)。
 
-## 当前适合做什么
+## 可以做什么
 
 - 用一份 JavaScript 描述整页界面、状态和布局关系。
 - 生成不依赖后端的单文件 HTML，通过 `file://` 直接打开。
 - 在 Chromium、Firefox、WebKit 等支持 ES Module 和 `Proxy` 的现代浏览器中运行。
 - 用 `RichText` 在段落中写常见的加粗、斜体、代码和链接标记，由浏览器原生解析并按白名单渲染。
 - 用 `List` 创建真正的 `<ul>` / `<ol>` 和 `<li>`，让浏览器原生负责圆点、编号、缩进和自动换行。
+- 用 `Svg` 直接渲染完整 SVG 字符串或导入的 `.svg` 文件，同时继续由 Stump 管理位置、尺寸、显隐和事件。
+- 用 `animate()` 修改位置或旋转更新函数，由浏览器自动补间 `x`、`y`、`rotation`，并让依赖这些值的组件一起运动。
 - 使用 `Native` 组件把 canvas、第三方控件等原生 DOM 内容作为叶组件接入页面。
 
-开始接入自己的项目之前，请先读下面的[当前边界](#当前边界)。
+适用范围和已知限制见下面的[已知限制](#已知限制)。
 
 ## 最短示例
 
 安装包以后，用户代码只需要导入包名：
 
 ```js
-import { Box, mount, viewport } from 'stump_engine';
-import { Label } from 'stump_engine/stdlib';
+import { Box, Text, mount, viewport } from 'stump_engine';
 
 const box = new Box({
   x: () => 10 + 0.1 * viewport.w(),
@@ -35,7 +36,7 @@ const box = new Box({
   background: '#2557d6',
 });
 
-const label = new Label('跟随窗口移动')
+const label = new Text({ text: '跟随窗口移动' })
 .rightOf(box, 16)
 .insideTop(box);
 
@@ -59,7 +60,7 @@ npm install stump_engine
 npm pack
 
 # 在用户项目
-npm install path/to/stump_engine-0.1.18.tgz
+npm install path/to/stump_engine-0.1.27.tgz
 ```
 
 包提供三个公开入口和一个构建命令：
@@ -108,9 +109,9 @@ npm run dev
 
 更完整的概念说明、标准库和复制机制见 [核心模型与 API](docs/reference.md)；面向写页面的方法见 [界面写法指南](docs/guide.md)。
 
-## 当前边界
+## 已知限制
 
-这是用于验证设计思想的可用原型，不是生产 UI 框架。
+Stump Engine 可以直接用于完整的客户端页面、个人项目和内部工具。下面列出目前明确不支持或尚未覆盖的场景，方便判断是否适合自己的项目。
 
 - 每个页面目前只有一个全局运行时和一个挂载点，不能在同一个页面创建多个独立实例。
 - 只面向浏览器，当前渲染为根容器全屏挂载；尚不能把整棵 Stump 页面嵌入已有页面的一个局部区域。
@@ -118,11 +119,12 @@ npm run dev
 - 使用纯客户端渲染，不提供服务端渲染、静态预渲染或面向搜索引擎的页面生成。
 - 支持页面层滚动，但尚不包含嵌套滚动容器、裁剪、虚拟列表、拖拽排序或热重载。
 - `RichText` 只支持白名单行内标记，不是任意 HTML、CSS 或脚本容器。
+- `Svg` 会保留传入 SVG 的完整内容，不做脚本或事件属性清理，只应渲染可信来源的 SVG。
 - 文字宽度和自动换行在浏览器中通过真实排版测量；Node 环境只提供近似估算。
 - 尚无完整的键盘焦点方案、读屏器回归测试、无障碍自动审计和长期内存测试。
 - 版本号暂时采用构建修订递增方式，`0.1.x` 不承诺稳定的 SemVer 公共 API。
 
-现有自动测试会构建真实 HTML，并在 Chromium、Firefox 和 WebKit 中验证公式、键盘交互、表单、响应式样式、滚动和挂载生命周期。浏览器规模基准也可以重复运行；这些结果说明常见页面场景具备可靠性证据，但还不足以覆盖生产环境中的全部设备、输入方式和集成方式。[开发与构建](docs/development.md)包含测试、基准和版本规则。
+现有自动测试会构建真实 HTML，并在 Chromium、Firefox 和 WebKit 中验证公式、键盘交互、表单、响应式样式、滚动、位置过渡和挂载生命周期。浏览器规模基准也可以重复运行。具体项目涉及的特殊设备、输入方式和集成环境，仍可按需补充验证。[开发与构建](docs/development.md)包含测试、基准和版本规则。
 
 ## 文档
 

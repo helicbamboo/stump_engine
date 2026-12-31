@@ -11,6 +11,7 @@ import {
   Native,
   NativeList,
   Style,
+  Svg,
   Text,
   copyObject,
   fixedPoint,
@@ -22,19 +23,18 @@ import {
   setStyleWhen,
   viewport,
 } from '../engine/index.js';
-import { getInternal } from '../engine/core/component.js';
+import {
+  consumeAnimationRequests,
+  getInternal,
+} from '../engine/core/component.js';
 import { setViewportScrollY } from '../engine/core/primitives.js';
 import {
   Badge,
   Button,
   Field,
   Group,
-  InputText,
-  Label,
   LinkButton,
-  LinkText,
   List,
-  Panel,
   RichText,
   StyleButton,
   copyComposite,
@@ -46,6 +46,7 @@ import {
   centerInY,
   centerOffset,
   fitWidth,
+  getBounds,
   getLineHeight,
   insideBottom,
   insideLeft,
@@ -612,6 +613,124 @@ test('component style methods return the receiver and support conditions', () =>
   }
 });
 
+test('animate updates formulas immediately and queues transform transitions', () => {
+  const box = new Box({
+    x: 10,
+    y: 20,
+    rotation: 0,
+    background: '#ffffff',
+  });
+
+  try {
+    const result = box.animate(
+      {
+        x: () => 120,
+        y: () => 80,
+        rotation: () => 45,
+        background: '#123456',
+      },
+      {
+        duration: 1000,
+        easing: 'ease-in-out',
+      },
+    );
+    assert.equal(result, box);
+    assert.equal(box.x(), 120);
+    assert.equal(box.y(), 80);
+    assert.equal(box.rotation(), 45);
+    assert.equal(box.background(), '#123456');
+    assert.deepEqual(
+      consumeAnimationRequests(box).map(({ keys, duration, easing }) => ({
+        keys,
+        duration,
+        easing,
+      })),
+      [
+        {
+          keys: ['x', 'y', 'rotation'],
+          duration: 1000,
+          easing: 'ease-in-out',
+        },
+      ],
+    );
+
+    box.animate({ background: '#abcdef' }, { duration: 0 });
+    assert.equal(box.background(), '#abcdef');
+    assert.deepEqual(consumeAnimationRequests(box), []);
+
+    assert.throws(
+      () => box.animate(null),
+      /Style instance or a plain object/,
+    );
+    assert.throws(() => box.animate({ x: 10 }, null), /plain object/);
+    assert.throws(
+      () => box.animate({ x: 10 }, { duration: -1 }),
+      /nonnegative/,
+    );
+    assert.throws(
+      () => box.animate({ x: 10 }, { duration: Number.NaN }),
+      /finite/,
+    );
+    assert.throws(
+      () => box.animate({ x: 10 }, { easing: '' }),
+      /non-empty string/,
+    );
+    assert.equal(box.x(), 120);
+    assert.deepEqual(consumeAnimationRequests(box), []);
+
+    assert.throws(
+      () => new Style({ animate: () => 0 }),
+      /reserved/,
+    );
+    assert.throws(
+      () => setDefaults({ animate: () => 0 }),
+      /reserved/,
+    );
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('getBounds returns the rotated outer box around the global pivot', () => {
+  const anchor = new Box({ x: 0, y: 0 });
+  const box = new Box({
+    x: 100,
+    y: 50,
+    w: 40,
+    h: 20,
+    rotation: 90,
+  });
+
+  try {
+    assert.deepEqual(getBounds(box), {
+      x: 110,
+      y: 40,
+      w: 20,
+      h: 40,
+    });
+
+    box.rotationOriginX = () => anchor.x();
+    box.rotationOriginY = () => anchor.y();
+    const bounds = getBounds(box);
+    assert.ok(Math.abs(bounds.x + 70) < 1e-9);
+    assert.ok(Math.abs(bounds.y - 100) < 1e-9);
+    assert.ok(Math.abs(bounds.w - 20) < 1e-9);
+    assert.ok(Math.abs(bounds.h - 40) < 1e-9);
+    anchor.x = 10;
+    assert.ok(Math.abs(getBounds(box).x + 60) < 1e-9);
+
+    box.rotation = 0;
+    assert.deepEqual(getBounds(box), {
+      x: 100,
+      y: 50,
+      w: 40,
+      h: 20,
+    });
+  } finally {
+    cleanup(anchor, box);
+  }
+});
+
 test('copied components inherit chain methods and use their own geometry', () => {
   const reference = new Box({
     x: 100,
@@ -1082,13 +1201,13 @@ test('setStackX and setStackY validate inputs before writing positions', () => {
   }
 });
 
-test('Text and Label wrap to fixed and maximum widths', () => {
+test('Text wraps to fixed and maximum widths', () => {
   const text = new Text({
     text: '一二三四五六七八',
     fontSize: 10,
     lineHeight: 1.5,
   });
-  const label = new Label({
+  const label = new Text({
     text: '一二三四五六七八',
     w: 35,
     fontSize: 10,
@@ -1176,6 +1295,37 @@ test('InlineText is one leaf component with dynamic rich text measurements', () 
     assert.equal(rich.w(), 100);
   } finally {
     cleanup(plain, rich, richWithBreak);
+  }
+});
+
+test('Svg is one leaf component with update-function geometry and source', () => {
+  const before = runtime.components.size;
+  const state = new Box({
+    markup: '<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>',
+  });
+  const icon = new Svg({
+    svg: () => state.markup(),
+    x: () => state.x() + 4,
+    y: 12,
+    w: 24,
+    h: 18,
+  });
+
+  try {
+    assert.equal(runtime.components.size, before + 2);
+    assert.equal(getInternal(icon).renderKind, 'svg');
+    assert.equal(icon.x(), 4);
+    assert.equal(icon.w(), 24);
+    assert.equal(icon.h(), 18);
+    assert.equal(typeof icon.svg, 'function');
+    assert.match(icon.svg(), /viewBox="0 0 24 24"/);
+
+    state.x = 20;
+    state.markup = '<svg viewBox="0 0 16 16"></svg>';
+    assert.equal(icon.x(), 24);
+    assert.equal(icon.svg(), '<svg viewBox="0 0 16 16"></svg>');
+  } finally {
+    cleanup(icon, state);
   }
 });
 
@@ -1306,14 +1456,14 @@ test('create and setDefaults explain ownership and later direct creations', () =
   class Sample extends Component {
     constructor() {
       super();
-      this.before = this.create(Label, { text: 'before' });
+      this.before = this.create(Text, { text: 'before' });
       this.setDefaults({
         fontFamily: 'Local Sans',
         lineHeight: 1.25,
         x: 12,
         color: '#123456',
       });
-      this.label = this.create(Label, {
+      this.label = this.create(Text, {
         text: 'after',
         color: '#abcdef',
       });
@@ -1361,7 +1511,7 @@ test('global setDefaults layers below local and explicit defaults', () => {
     const raw = new Component();
     box = new Box({ x: 40 });
     text = new Text();
-    label = new Label();
+    label = new Text();
     themedButton = new Button({ text: '默认按钮' });
     explicitButton = new Button({
       text: '显式按钮',
@@ -1376,8 +1526,8 @@ test('global setDefaults layers below local and explicit defaults', () => {
           color: '#fedcba',
           radius: 12,
         });
-        this.child = this.create(Label);
-        this.explicit = this.create(Label, { color: '#000000' });
+        this.child = this.create(Text);
+        this.explicit = this.create(Text, { color: '#000000' });
       }
     }
     owner = new Owner();
@@ -1538,6 +1688,38 @@ test('setStyle applies one Style to a batch of components and styles', () => {
   }
 });
 
+test('setStyle applies plain objects to components and styles', () => {
+  const first = new Box({ active: false, radius: 12 });
+  const second = new Box({ active: true });
+  const derived = new Style({ padding: 8 });
+  const source = {
+    background: function () {
+      return this.active() ? '#123456' : '#ffffff';
+    },
+    radius: 6,
+    color: undefined,
+  };
+  const targets = [first, derived, second];
+
+  try {
+    assert.equal(setStyle(targets, source), targets);
+    assert.equal(first.background(), '#ffffff');
+    assert.equal(second.background(), '#123456');
+    assert.equal(first.radius(), 6);
+    assert.equal(second.radius(), 6);
+    assert.equal(derived.background, source.background);
+    assert.equal(derived.radius, 6);
+    assert.equal(derived.padding, 8);
+    assert.equal('color' in derived, false);
+
+    second.active = false;
+    assert.equal(second.background(), '#ffffff');
+    assert.equal(first.background(), '#ffffff');
+  } finally {
+    cleanup(first, second);
+  }
+});
+
 test('Style and setStyle validate entries before changing a component', () => {
   assert.throws(() => new Style(null), /plain object/);
   assert.throws(() => new Style({ destroy: () => {} }), /reserved/);
@@ -1551,7 +1733,13 @@ test('Style and setStyle validate entries before changing a component', () => {
   try {
     assert.throws(() => setStyle(box, style), /reserved/);
     assert.equal(box.radius(), 12);
-    assert.throws(() => setStyle(box, { radius: 0 }), /Style instance/);
+    assert.throws(
+      () => setStyle(box, { radius: 0, onClick: () => {} }),
+      /event handler/,
+    );
+    assert.equal(box.radius(), 12);
+    assert.throws(() => setStyle(box, null), /plain object/);
+    assert.throws(() => setStyle(box, []), /plain object/);
     assert.throws(() => setStyle({}, new Style()), /Component/);
     assert.throws(
       () => setStyle([box, second, {}], new Style({ radius: 4 })),
@@ -1622,7 +1810,9 @@ test('setStyle validates a Style-to-Style copy before changing the target', () =
   assert.equal(target.radius, 10);
   assert.equal(target.borderWidth, 1);
   assert.equal('color' in target, false);
-  assert.throws(() => setStyle(target, { radius: 0 }), /Style instance/);
+  assert.equal(setStyle(target, { radius: 0, color: '#ffffff' }), target);
+  assert.equal(target.radius, 0);
+  assert.equal(target.color, '#ffffff');
   assert.throws(() => setStyle({}, new Style()), /Component/);
 });
 
@@ -1731,7 +1921,7 @@ test('setStyleWhen applies batch styles with each target as receiver', () => {
 
 test('setStyleWhen applies a normal Style before conditional overrides', () => {
   const previousWidth = viewport.w;
-  const title = new Label({ fontSize: 20, padding: 4 });
+  const title = new Text({ fontSize: 20, padding: 4 });
   const styleBase = new Style({
     fontSize: 48,
     color: '#111111',
@@ -1788,6 +1978,55 @@ test('setStyleWhen applies a normal Style before conditional overrides', () => {
   }
 });
 
+test('setStyleWhen accepts plain objects for both style states', () => {
+  const previousWidth = viewport.w;
+  const first = new Box({ w: 40, radius: 2, color: '#000000' });
+  const second = new Box({ w: 60, radius: 6, color: '#111111' });
+  const styleConditional = {
+    x: function () {
+      return this.w() + 100;
+    },
+    radius: 8,
+    color: undefined,
+  };
+  const styleNormal = {
+    radius: 5,
+    color: '#334155',
+  };
+  const targets = [first, second];
+
+  try {
+    viewport.w = 800;
+    assert.equal(
+      setStyleWhen(targets, isViewportNarrow, styleConditional, styleNormal),
+      targets,
+    );
+    assert.equal(first.x(), 0);
+    assert.equal(first.radius(), 5);
+    assert.equal(first.color(), '#334155');
+    assert.equal(second.x(), 0);
+    assert.equal(second.radius(), 5);
+    assert.equal(second.color(), '#334155');
+
+    viewport.w = 640;
+    assert.equal(first.x(), 140);
+    assert.equal(first.radius(), 8);
+    assert.equal(first.color(), '#334155');
+    assert.equal(second.x(), 160);
+    assert.equal(second.radius(), 8);
+    assert.equal(second.color(), '#334155');
+
+    viewport.w = 800;
+    assert.equal(first.x(), 0);
+    assert.equal(first.radius(), 5);
+    assert.equal(second.x(), 0);
+    assert.equal(second.radius(), 5);
+  } finally {
+    viewport.w = previousWidth;
+    cleanup(first, second);
+  }
+});
+
 test('setStyleWhen validates inputs before mutating the target', () => {
   const box = new Box({ x: 5, radius: 2 });
   const styleConditional = new Style({ x: 10 });
@@ -1803,12 +2042,16 @@ test('setStyleWhen validates inputs before mutating the target', () => {
       /update function/,
     );
     assert.throws(
-      () => setStyleWhen(box, () => true, {}),
-      /Style instances/,
+      () => setStyleWhen(box, () => true, null),
+      /Style instances or plain objects/,
+    );
+    assert.throws(
+      () => setStyleWhen(box, () => true, []),
+      /Style instances or plain objects/,
     );
     assert.throws(
       () => setStyleWhen(box, () => true, styleConditional, null),
-      /Style instances/,
+      /Style instances or plain objects/,
     );
     assert.throws(
       () => setStyleWhen(box, () => true, eventStyle),
@@ -1820,6 +2063,16 @@ test('setStyleWhen validates inputs before mutating the target', () => {
     );
     assert.throws(
       () => setStyleWhen(box, () => true, reservedStyle),
+      /reserved/,
+    );
+    assert.throws(
+      () =>
+        setStyleWhen(
+          box,
+          () => true,
+          { x: 10 },
+          { radius: 99, destroy: () => {} },
+        ),
       /reserved/,
     );
     assert.throws(
@@ -2207,22 +2460,213 @@ test('Group startCollect extends ordinary groups and validates collection state'
   }
 });
 
+test('Group remove detaches members without destroying or re-adding them', () => {
+  const first = new Box({ w: 40 });
+  const second = new Box({ w: 60 });
+  const root = { first, second };
+  const group = new Group(root);
+  const flag = new Box({ shown: false });
+  let destroyCount = 0;
+  const stopListening = first.listenDestroy(() => {
+    destroyCount += 1;
+  });
+
+  try {
+    setVisibleWhen(group, () => flag.shown());
+    assert.equal(first.visible(), false);
+    assert.equal(second.visible(), false);
+
+    assert.equal(group.remove(first), group);
+    assert.equal(first.isDestroyed(), false);
+    assert.equal(first.visible(), true);
+    assert.equal(second.visible(), false);
+
+    group.refresh();
+    assert.equal(first.visible(), true);
+    assert.equal(second.visible(), false);
+
+    group.add(first);
+    assert.equal(first.visible(), false);
+
+    group.remove(first);
+    flag.shown = true;
+    group.refresh();
+    assert.equal(first.visible(), true);
+    assert.equal(second.visible(), true);
+    assert.equal(destroyCount, 0);
+  } finally {
+    stopListening();
+    cleanup(first, second, flag);
+  }
+});
+
+test('Group remove excludes a nested member only from the current group', () => {
+  const childBox = new Box({ w: 60 });
+  const childRoot = { childBox };
+  const childGroup = new Group(childRoot);
+  const parentGroup = new Group({ child: childRoot });
+  const parentFlag = new Box({ shown: false });
+  const childFlag = new Box({ shown: false });
+
+  try {
+    setVisibleWhen(parentGroup, () => parentFlag.shown());
+    setVisibleWhen(childGroup, () => childFlag.shown());
+    assert.equal(childBox.visible(), false);
+
+    parentGroup.remove(childBox);
+    assert.equal(childBox.visible(), false);
+
+    childFlag.shown = true;
+    assert.equal(childBox.visible(), true);
+    parentFlag.shown = true;
+    assert.equal(childBox.visible(), true);
+
+    parentFlag.shown = false;
+    parentGroup.refresh();
+    assert.equal(childBox.visible(), true);
+
+    parentGroup.add(childBox);
+    assert.equal(childBox.visible(), false);
+  } finally {
+    cleanup(childBox, parentFlag, childFlag, parentGroup, childGroup);
+  }
+});
+
+test('Group disband clears nested ownership without destroying components', () => {
+  const parentBox = new Box({ w: 40 });
+  const childBox = new Box({ w: 60 });
+  const childRoot = { childBox };
+  const childGroup = new Group(childRoot);
+  const parentRoot = { parentBox, child: childRoot };
+  const parentGroup = new Group(parentRoot);
+  const flag = new Box({ shown: false });
+  const addedLater = new Box({ w: 20 });
+
+  try {
+    setVisibleWhen(parentGroup, () => flag.shown());
+    assert.equal(parentBox.visible(), false);
+    assert.equal(childBox.visible(), false);
+
+    assert.equal(parentGroup.disband(), parentGroup);
+    assert.equal(parentBox.isDestroyed(), false);
+    assert.equal(childBox.isDestroyed(), false);
+    assert.equal(parentBox.visible(), true);
+    assert.equal(childBox.visible(), true);
+
+    assert.equal(parentGroup.disband(), parentGroup);
+    assert.equal(parentGroup.refresh(), parentGroup);
+    assert.equal(parentGroup.remove(parentBox), parentGroup);
+    assert.equal(parentGroup.destroyMembers(), parentGroup);
+    assert.throws(() => parentGroup.add(parentBox), /disbanded Group/);
+    assert.throws(() => parentGroup.startCollect(), /disbanded Group/);
+    assert.throws(
+      () => setVisibleWhen(parentGroup, () => true),
+      /disbanded Group/,
+    );
+
+    childGroup.add(addedLater);
+    setVisibleWhen(childGroup, () => flag.shown());
+    flag.shown = false;
+    assert.equal(childBox.visible(), false);
+    assert.equal(addedLater.visible(), false);
+    assert.equal(parentBox.visible(), true);
+  } finally {
+    cleanup(
+      parentBox,
+      childBox,
+      addedLater,
+      flag,
+      parentGroup,
+      childGroup,
+    );
+  }
+});
+
+test('Group destroyMembers destroys nested components and keeps the group usable', () => {
+  const parentBox = new Box({ w: 40 });
+  const childBox = new Box({ w: 60 });
+  const sharedSibling = new Box({ w: 30 });
+  const childRoot = { childBox };
+  const childGroup = new Group(childRoot);
+  const parentGroup = new Group({ parentBox, child: childRoot });
+  const sharedGroup = new Group({ childBox, sharedSibling });
+  const parentFlag = new Box({ shown: false });
+  const sharedFlag = new Box({ shown: false });
+  const replacement = new Box({ w: 80 });
+
+  try {
+    setVisibleWhen(parentGroup, () => parentFlag.shown());
+    setVisibleWhen(sharedGroup, () => sharedFlag.shown());
+    assert.equal(parentBox.visible(), false);
+    assert.equal(childBox.visible(), false);
+    assert.equal(sharedSibling.visible(), false);
+
+    assert.equal(parentGroup.destroyMembers(), parentGroup);
+    assert.equal(parentBox.isDestroyed(), true);
+    assert.equal(childBox.isDestroyed(), true);
+    assert.equal(sharedSibling.isDestroyed(), false);
+
+    parentGroup.add(replacement);
+    assert.equal(replacement.visible(), false);
+    sharedFlag.shown = true;
+    assert.equal(sharedSibling.visible(), true);
+    parentFlag.shown = true;
+    assert.equal(replacement.visible(), true);
+  } finally {
+    cleanup(
+      parentBox,
+      childBox,
+      sharedSibling,
+      replacement,
+      parentFlag,
+      sharedFlag,
+      parentGroup,
+      childGroup,
+      sharedGroup,
+    );
+  }
+});
+
+test('component destroy listeners run once and support unsubscribing', () => {
+  const box = new Box();
+  let countFirst = 0;
+  let countSecond = 0;
+  const stopFirst = box.listenDestroy(() => {
+    countFirst += 1;
+  });
+  const stopSecond = box.listenDestroy(() => {
+    countSecond += 1;
+  });
+
+  try {
+    assert.equal(box.isDestroyed(), false);
+    stopFirst();
+    box.destroy();
+    box.destroy();
+    assert.equal(box.isDestroyed(), true);
+    assert.equal(countFirst, 0);
+    assert.equal(countSecond, 1);
+    assert.equal(typeof stopSecond(), 'boolean');
+  } finally {
+    stopSecond();
+    box.destroy();
+  }
+});
+
 test('standard composite widgets expose their own groups after copying', () => {
   const button = new Button('继续');
   const field = new Field('账号');
   const badge = new Badge('状态');
-  const textLink = new LinkText('查看');
   const linkButton = new LinkButton('打开');
   const flagButton = new Box({ shown: true });
   const flagCopy = new Box({ shown: true });
   let buttonCopy;
   let fieldCopy;
   let badgeCopy;
-  let textLinkCopy;
   let linkButtonCopy;
 
   try {
-    for (const widget of [button, field, badge, textLink, linkButton]) {
+    for (const widget of [button, field, badge, linkButton]) {
       assert.ok(widget.group instanceof Group);
     }
     setVisibleWhen(button.group, () => flagButton.shown());
@@ -2245,19 +2689,15 @@ test('standard composite widgets expose their own groups after copying', () => {
 
     fieldCopy = field.copy();
     badgeCopy = badge.copy();
-    textLinkCopy = textLink.copy();
     linkButtonCopy = linkButton.copy();
     setVisibleWhen(fieldCopy.group, () => false);
     setVisibleWhen(badgeCopy.group, () => false);
-    setVisibleWhen(textLinkCopy.group, () => false);
     setVisibleWhen(linkButtonCopy.group, () => false);
     assert.equal(fieldCopy.box.visible(), false);
     assert.equal(fieldCopy.label.visible(), false);
     assert.equal(field.box.visible(), true);
     assert.equal(badgeCopy.box.visible(), false);
     assert.equal(badge.box.visible(), true);
-    assert.equal(textLinkCopy.box.visible(), false);
-    assert.equal(textLink.box.visible(), true);
     assert.equal(linkButtonCopy.box.visible(), false);
     assert.equal(linkButton.box.visible(), true);
   } finally {
@@ -2265,12 +2705,10 @@ test('standard composite widgets expose their own groups after copying', () => {
       button,
       field,
       badge,
-      textLink,
       linkButton,
       buttonCopy,
       fieldCopy,
       badgeCopy,
-      textLinkCopy,
       linkButtonCopy,
       flagButton,
       flagCopy,
@@ -2317,7 +2755,7 @@ test('copied composites keep dynamic group members directed at the copy', () => 
 
 test('plain component properties hold component objects directly', () => {
   const child = new Box();
-  const parent = new Panel();
+  const parent = new Box();
   parent.child = child;
 
   try {
@@ -2341,7 +2779,7 @@ test('composite Button exposes box and label components directly', () => {
   try {
     assert.equal(button instanceof Component, false);
     assert.ok(button.box instanceof Box);
-    assert.ok(button.label instanceof Label);
+    assert.ok(button.label instanceof Text);
     assert.equal(button.label.text(), '继续');
     assert.equal(button.label.fontSize(), 15);
     assert.equal(button.box.x(), 30);
@@ -2443,21 +2881,79 @@ test('Badge sizes and centers its own label', () => {
   }
 });
 
-test('LinkText and LinkButton expose independent link and label components', () => {
-  const textLink = new LinkText({
+test('Link carries its own text while an empty Link remains a link box', () => {
+  const emptyLink = new Link({ href: '#empty' });
+  const textLink = new Link({
     text: '查看',
     x: 10,
     y: 20,
     href: 'https://example.com/',
     target: '_blank',
-    paddingX: 12,
-    paddingY: 6,
-    color: '#111111',
-    hoverColor: '#0088aa',
+    color: (self) => (self.hovered() ? '#0088aa' : '#111111'),
     fontSize: 16,
     lineHeight: 1.5,
     zIndex: 3,
   });
+  const fixedLink = new Link({
+    text: '固定尺寸',
+    w: 240,
+    h: 80,
+  });
+  const textLinkCopy = textLink.copy();
+
+  try {
+    assert.equal(emptyLink.text(), '');
+    assert.equal(emptyLink.w(), 0);
+    assert.equal(emptyLink.h(), 0);
+    assert.equal(emptyLink.focusColor(), 'rgba(37, 99, 235, 0.38)');
+
+    assert.equal(textLink.text(), '查看');
+    assert.equal(textLink.href(), 'https://example.com/');
+    assert.equal(textLink.target(), '_blank');
+    assert.equal(textLink.color(), '#111111');
+    assert.ok(textLink.w() > 0);
+    assert.ok(textLink.h() > 0);
+
+    const initialWidth = textLink.w();
+    textLink.text = '查看更详细的内容';
+    assert.ok(textLink.w() > initialWidth);
+    assert.equal(textLink.color(), '#111111');
+    textLink.hovered = true;
+    assert.equal(textLink.color(), '#0088aa');
+
+    fixedLink.text = '更长的一段文字';
+    assert.equal(fixedLink.w(), 240);
+    assert.equal(fixedLink.h(), 80);
+
+    textLinkCopy.text = '副本';
+    textLinkCopy.href = '#copy';
+    assert.equal(textLink.text(), '查看更详细的内容');
+    assert.equal(textLink.href(), 'https://example.com/');
+    assert.equal(textLinkCopy.text(), '副本');
+    assert.equal(textLinkCopy.href(), '#copy');
+
+    textLink.hovered = false;
+    for (const handler of getInternal(textLinkCopy).eventListeners.get('pointerenter')) {
+      handler();
+    }
+    assert.equal(textLinkCopy.hovered(), true);
+    assert.equal(textLink.hovered(), false);
+    assert.equal(textLinkCopy.color(), '#0088aa');
+    assert.equal(textLink.color(), '#111111');
+
+    textLinkCopy.destroy();
+    assert.equal(runtime.components.has(textLinkCopy), false);
+    assert.equal(runtime.components.has(textLink), true);
+  } finally {
+    emptyLink.destroy();
+    textLink.destroy();
+    fixedLink.destroy();
+    textLinkCopy.destroy();
+  }
+  assert.equal(runtime.components.has(textLink), false);
+});
+
+test('LinkButton exposes independent link and label components', () => {
   const linkButton = new LinkButton({
     text: '打开项目',
     href: 'https://example.com/project',
@@ -2477,22 +2973,6 @@ test('LinkText and LinkButton expose independent link and label components', () 
   });
 
   try {
-    assert.ok(textLink.box instanceof Link);
-    assert.equal(textLink.box.href(), 'https://example.com/');
-    assert.equal(textLink.box.ariaLabel(), '查看');
-    assert.equal(textLink.label.text(), '查看');
-    assert.equal(textLink.box.w(), textLink.label.w() + 24);
-    assert.equal(textLink.box.h(), textLink.label.h() + 12);
-    assert.equal(textLink.label.x(), centerInX(textLink.box, textLink.label));
-    assert.equal(textLink.label.color(), '#111111');
-    textLink.box.visible = false;
-    assert.equal(textLink.label.visible(), false);
-
-    textLink.box.hovered = true;
-    assert.equal(textLink.label.color(), '#0088aa');
-    textLink.label.text = '查看更详细的内容';
-    assert.equal(textLink.box.w(), textLink.label.w() + 24);
-
     assert.equal(linkButton.box.href(), 'https://example.com/project');
     assert.equal(linkButton.box.target(), '_blank');
     assert.equal(linkButton.box.rel(), 'noopener');
@@ -2510,19 +2990,16 @@ test('LinkText and LinkButton expose independent link and label components', () 
     linkButton.box.visible = false;
     assert.equal(linkButton.label.visible(), false);
   } finally {
-    textLink.destroy();
     linkButton.destroy();
   }
-  assert.equal(runtime.components.has(textLink.box), false);
-  assert.equal(runtime.components.has(textLink.label), false);
   assert.equal(runtime.components.has(linkButton.box), false);
   assert.equal(runtime.components.has(linkButton.label), false);
 });
 
 test('standard fields remain single components', () => {
-  const label = new Label({ text: '文字', fontSize: 20 });
-  const panel = new Panel();
-  const field = new InputText();
+  const label = new Text({ text: '文字', fontSize: 20 });
+  const panel = new Box();
+  const field = new Input();
 
   try {
     assert.ok(label instanceof Text);
@@ -2537,9 +3014,9 @@ test('standard fields remain single components', () => {
 
 test('standard controls use square corners unless explicitly styled', () => {
   const input = new Input();
-  const panel = new Panel();
-  const field = new InputText();
-  const roundedField = new InputText({ radius: 6 });
+  const panel = new Box();
+  const field = new Input();
+  const roundedField = new Input({ radius: 6 });
   const button = new Button('继续');
   const linkButton = new LinkButton({
     text: '打开',
@@ -2572,8 +3049,8 @@ test('Field composes a label and input while preserving global coordinates', () 
 
   try {
     assert.equal(field instanceof Component, false);
-    assert.ok(field.label instanceof Label);
-    assert.ok(field.box instanceof InputText);
+    assert.ok(field.label instanceof Text);
+    assert.ok(field.box instanceof Input);
     assert.equal(field.input, field.box);
     assert.equal(field.label.text(), '账号');
     assert.equal(field.box.name(), 'user_id');
@@ -2602,7 +3079,7 @@ test('Field composes a label and input while preserving global coordinates', () 
 });
 
 test('Input exposes browser form semantics as update functions', () => {
-  const field = new InputText({
+  const field = new Input({
     name: 'user_id',
     autocomplete: 'username',
     disabled: true,
@@ -2632,11 +3109,11 @@ test('Input exposes browser form semantics as update functions', () => {
 });
 
 test('Form groups later-chosen inputs and a composite Button submission', () => {
-  const account = new InputText({
+  const account = new Input({
     name: 'user_id',
     autocomplete: 'username',
   });
-  const password = new InputText({
+  const password = new Input({
     inputType: 'password',
     name: 'user_password',
     autocomplete: 'current-password',
@@ -2670,7 +3147,7 @@ test('Form groups later-chosen inputs and a composite Button submission', () => 
 });
 
 test('Form rebinds controls and submit buttons without creating a tree', () => {
-  const field = new InputText();
+  const field = new Input();
   const firstButton = new Button({ text: '第一页' });
   const secondButton = new Button({ text: '第二页' });
   const first = new Form();
@@ -2711,7 +3188,7 @@ test('Form rebinds controls and submit buttons without creating a tree', () => {
 
 test('Form rejects wrong controls, destroyed components and changes after destroy', () => {
   const form = new Form();
-  const field = new InputText();
+  const field = new Input();
   const button = new Button();
   const plainBox = new Box();
 
@@ -2724,7 +3201,7 @@ test('Form rejects wrong controls, destroyed components and changes after destro
     assert.throws(() => form.submitButton({}), /expects a component/);
     assert.throws(() => form.remove('field'), /expects a component/);
 
-    const gone = new InputText();
+    const gone = new Input();
     gone.destroy();
     assert.throws(() => form.add(gone), /destroyed component/);
   } finally {
